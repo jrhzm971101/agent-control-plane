@@ -559,6 +559,8 @@ export interface AgentDefinitionBundle {
   runtime: AgentRuntimeEntity | null;
   memory: AgentMemoryEntity | null;
   workspace: AgentWorkspaceEntity | null;
+  /** Agent 绑定的工具组，属于 Agent 能力配置。 */
+  toolGroupKeys: string[] | null;
   /** 按 sortOrder 升序。 */
   subAgents: AgentSubAgentEntity[] | null;
 }
@@ -590,12 +592,52 @@ export interface AgentRow {
   /** 引用 md_prompt.prompt_key；null = 没配（等价于空串）。 */
   promptKey: string | null;
   tools: string[] | null;
+  /** Agent 绑定的工具组键；与直接工具 tools 平行。 */
+  toolGroupKeys: string[] | null;
   middleware: string[] | null;
   skillNames: string[] | null;
   mcpNames: string[] | null;
   /** 子 agent 名，按 sortOrder 升序。 */
   subAgentNames: string[];
   loaded: boolean;
+}
+
+// ==================================================================================
+// 工具组（md_tool_group + md_tool_group_member + md_agent_tool_group）
+// ==================================================================================
+
+/** 工具组成员。beanName 与 md_agent_ref.tools 使用同一身份口径。 */
+export interface ToolGroupTool {
+  /** 模型侧 @Tool 名。 */
+  toolName: string;
+  /** Spring bean 名，也是工具组真正保存的引用值。 */
+  beanName: string;
+  description: string | null;
+}
+
+/** 工具组完整编辑视图。 */
+export interface ToolGroupView {
+  groupKey: string;
+  displayName: string;
+  description: string | null;
+  /** 激活本组工具的 SkillToolGroup 技能名。 */
+  skillName: string;
+  enabled: boolean;
+  tools: ToolGroupTool[];
+  createdAtMs: number | null;
+  updatedAtMs: number | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+}
+
+/** 新增/保存请求；工具与 Agent 都是整体替换语义。 */
+export interface ToolGroupUpsert {
+  groupKey: string;
+  displayName: string;
+  description: string | null;
+  skillName: string;
+  enabled: boolean;
+  toolBeanNames: string[];
 }
 
 /** 版本快照的列表投影（不含 snapshot_json，页面只需要这四列）。 */

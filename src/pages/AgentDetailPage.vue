@@ -39,6 +39,7 @@ import {
   listPrompts,
   listSkills,
   listToolCatalog,
+  listToolGroups,
   publishAgent,
   reloadAgent,
   rollbackAgent,
@@ -108,6 +109,7 @@ function toDraft(value: AgentDefinitionBundle): AgentDefinitionBundle {
   if (copy.runtime) {
     copy.runtime.stateStore = normalizeStateStore(copy.runtime.stateStore);
   }
+  copy.toolGroupKeys ??= [];
   return copy;
 }
 
@@ -198,6 +200,7 @@ const { data: prompts } = useQuery({ queryKey: queryKeys.prompts, queryFn: listP
 const { data: skills } = useQuery({ queryKey: queryKeys.skills, queryFn: listSkills });
 const { data: mcpServers } = useQuery({ queryKey: queryKeys.mcpServers, queryFn: listMcpServers });
 const { data: tools } = useQuery({ queryKey: queryKeys.toolCatalog, queryFn: listToolCatalog });
+const { data: toolGroups } = useQuery({ queryKey: queryKeys.toolGroups, queryFn: listToolGroups });
 const { data: middleware } = useQuery({
   queryKey: queryKeys.middlewareCatalog,
   queryFn: listMiddlewareCatalog,
@@ -220,7 +223,7 @@ const subAgentOptions = computed(() =>
 
 // ==================== 引用分组：页面只露数量，明细进弹窗 ====================
 
-type RefKind = 'prompt' | 'tools' | 'middleware' | 'skills' | 'mcp';
+type RefKind = 'prompt' | 'tools' | 'toolGroups' | 'middleware' | 'skills' | 'mcp';
 
 interface RefGroupMeta {
   kind: RefKind;
@@ -231,12 +234,14 @@ interface RefGroupMeta {
 const REF_GROUPS: RefGroupMeta[] = [
   { kind: 'prompt', title: 'Prompt', link: promptsLink() },
   { kind: 'tools', title: '工具', link: toolsLink() },
+  { kind: 'toolGroups', title: '工具组', link: '/tool-groups' },
   { kind: 'middleware', title: 'Middleware', link: middlewareLink() },
   { kind: 'skills', title: 'Skill', link: skillsLink() },
   { kind: 'mcp', title: 'MCP 服务', link: mcpLink() },
 ];
 
 function refValues(kind: RefKind): string[] {
+  if (kind === 'toolGroups') return draft.value?.toolGroupKeys ?? [];
   const row = ref0.value;
   if (!row) return [];
   if (kind === 'prompt') return row.promptKey ? [row.promptKey] : [];
@@ -280,8 +285,13 @@ const activeRefValues = computed<string[]>({
   set: (value) => {
     const row = ref0.value;
     const kind = activeRefKind.value;
-    if (!row || !kind) return;
+    if (!kind) return;
     const next = value.length ? value : null;
+    if (kind === 'toolGroups') {
+      draft.value!.toolGroupKeys = next;
+      return;
+    }
+    if (!row) return;
     if (kind === 'tools') row.tools = next;
     else if (kind === 'middleware') row.middleware = next;
     else if (kind === 'skills') row.skillNames = next;
@@ -293,6 +303,7 @@ interface RefOption {
   value: string;
   label: string;
   note?: string;
+  disabled?: boolean;
 }
 
 const activeRefOptions = computed<RefOption[]>(() => {
@@ -308,6 +319,13 @@ const activeRefOptions = computed<RefOption[]>(() => {
         value: item.beanName,
         label: item.name,
         note: item.beanName,
+      }));
+    case 'toolGroups':
+      return (toolGroups.value ?? []).map((item) => ({
+        value: item.groupKey,
+        label: item.displayName,
+        note: `${item.groupKey} · ${item.skillName}`,
+        disabled: !item.enabled,
       }));
     case 'middleware':
       return (middleware.value ?? []).map((item) => ({
@@ -1447,6 +1465,7 @@ async function confirmRollback(version: number) {
               :key="item.value"
               :label="item.label"
               :value="item.value"
+              :disabled="item.disabled"
             >
               <span class="row">
                 <span>{{ item.label }}</span>
@@ -1469,6 +1488,7 @@ async function confirmRollback(version: number) {
               :key="item.value"
               :label="item.label"
               :value="item.value"
+              :disabled="item.disabled"
             >
               <span class="row">
                 <span>{{ item.label }}</span>

@@ -51,6 +51,7 @@ import type {
   ModelRow,
   PromptEntity,
   SkillMetaEntity,
+  ToolGroupView,
   ToolMeta,
   WorkspaceAgentRow,
   WorkflowEntity,
@@ -129,6 +130,7 @@ const REACT_AGENT: AgentRow = {
   updatedAtMs: 1_790_047_793_967,
   promptKey: 'deployment_agent',
   tools: ['gitlabCommitDiff'],
+  toolGroupKeys: ['git_tools'],
   middleware: ['agentRunTraceMiddleware'],
   skillNames: null,
   mcpNames: null,
@@ -203,6 +205,7 @@ const REACT_BUNDLE: AgentDefinitionBundle = {
   // REACT 没有这两张表的行 —— null 表示「没有这行」，不是「没查到」，这是正确状态
   memory: null,
   workspace: null,
+  toolGroupKeys: ['git_tools'],
   subAgents: [],
 };
 
@@ -282,6 +285,7 @@ const HARNESS_BUNDLE: AgentDefinitionBundle = {
     subagentForceSync: null,
     subagentSyncTimeoutSeconds: null,
   },
+  toolGroupKeys: [],
   subAgents: [
     {
       id: 1,
@@ -345,6 +349,27 @@ const TOOLS: ToolMeta[] = [
     beanName: 'gitlabCommitDiff',
     description: '查一次提交的差异',
     parameters: [{ name: 'commitSha', description: '提交 sha' }],
+  },
+];
+
+const TOOL_GROUPS: ToolGroupView[] = [
+  {
+    groupKey: 'git_tools',
+    displayName: 'Git 工具',
+    description: '提交与差异查询',
+    skillName: 'git-tools',
+    enabled: true,
+    tools: [
+      {
+        toolName: TOOLS[0].name,
+        beanName: TOOLS[0].beanName,
+        description: TOOLS[0].description,
+      },
+    ],
+    createdAtMs: 1_790_000_000_000,
+    updatedAtMs: 1_790_000_000_000,
+    createdBy: 'console',
+    updatedBy: 'console',
   },
 ];
 
@@ -1473,6 +1498,7 @@ const RESPONSES: Record<string, unknown> = {
   '/api/agents/test_agent/versions': [],
   '/api/agents/smoke_harness/versions': [],
   '/api/agents/tools/available': TOOLS,
+  '/api/tool-groups': TOOL_GROUPS,
   '/api/resources/prompts': PROMPTS,
   '/api/resources/skills': SKILLS,
   '/api/resources/mcp': MCPS,
@@ -1656,6 +1682,7 @@ const CASES: RouteCase[] = [
   { path: '/workflows', title: '工作流', page: 'WorkflowsPage' },
   { path: '/workflows/wf-test', title: '工作流 · wf-test', page: 'WorkflowDesignerPage（设计）' },
   { path: '/tools', title: '工具', page: 'ToolsPage' },
+  { path: '/tool-groups', title: '工具组', page: 'ToolGroupsPage' },
   { path: '/skills', title: 'Skills', page: 'SkillsPage' },
   { path: '/prompts', title: 'Prompt', page: 'PromptsPage' },
   { path: '/mcp', title: 'MCP 服务', page: 'McpPage' },

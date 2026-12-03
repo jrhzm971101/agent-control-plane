@@ -18,6 +18,8 @@ export const queryKeys = {
   overview: ['overview'] as const,
   agents: ['agents'] as const,
   agent: (agentId: string) => ['agents', agentId] as const,
+  toolGroups: ['tool-groups'] as const,
+  toolGroup: (groupKey: string) => ['tool-groups', groupKey] as const,
   tools: ['tools'] as const,
   skills: ['skills'] as const,
   skillBody: (skillId: string) => ['skills', skillId, 'body'] as const,

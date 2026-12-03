@@ -45,6 +45,8 @@ import type {
   SkillDetail,
   SkillMetaEntity,
   SkillUpsert,
+  ToolGroupUpsert,
+  ToolGroupView,
   ToolMeta,
   WorkflowEntity,
   WorkflowRow,
@@ -298,6 +300,25 @@ export const reloadAgent = (name: string) =>
 
 export const reloadAllAgents = () =>
   request<{ agentCount: number }>('POST', '/api/agents/reload-all');
+
+// ==================================================================================
+// 工具组（Agent 域授权）
+// ==================================================================================
+
+export const listToolGroups = () => request<ToolGroupView[]>('GET', '/api/tool-groups');
+
+export const getToolGroup = (groupKey: string) =>
+  request<ToolGroupView>('GET', `/api/tool-groups/${enc(groupKey)}`);
+
+export const createToolGroup = (body: ToolGroupUpsert) =>
+  request<ToolGroupView>('POST', '/api/tool-groups', body);
+
+/** 路径上的 groupKey 是权威；创建后不可改名。 */
+export const saveToolGroup = (groupKey: string, body: ToolGroupUpsert) =>
+  request<ToolGroupView>('PUT', `/api/tool-groups/${enc(groupKey)}`, body);
+
+export const deleteToolGroup = (groupKey: string) =>
+  request<{ deleted: string }>('DELETE', `/api/tool-groups/${enc(groupKey)}`);
 
 // ==================================================================================
 // 只读目录（工具与中间件不落库）

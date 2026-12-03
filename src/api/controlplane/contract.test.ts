@@ -23,11 +23,13 @@ import {
   createMcpServer,
   createPrompt,
   createSkill,
+  createToolGroup,
   deleteAgent,
   deleteChannel,
   deleteMcpServer,
   deletePrompt,
   deleteSkill,
+  deleteToolGroup,
   getAgent,
   getChannel,
   getGateway,
@@ -40,6 +42,7 @@ import {
   listMiddlewareCatalog,
   listPrompts,
   listSkills,
+  listToolGroups,
   listToolCatalog,
   mcpServerVersions,
   promptVersions,
@@ -64,6 +67,7 @@ import {
   saveMcpServer,
   savePrompt,
   saveSkill,
+  saveToolGroup,
   skillVersions,
   violationsOf,
 } from './index';
@@ -73,6 +77,7 @@ import type {
   McpServerEntity,
   PromptEntity,
   SkillMetaEntity,
+  ToolGroupUpsert,
 } from './types';
 
 interface Call {
@@ -259,6 +264,41 @@ describe('Agent 路由', () => {
 
     await agentVersions('a1');
     expect(lastCall().url).toBe('/api/agents/a1/versions');
+  });
+});
+
+describe('工具组路由', () => {
+  const toolGroup: ToolGroupUpsert = {
+    groupKey: 'k8s_write_tools',
+    displayName: 'Kubernetes 写操作',
+    description: '需要加载 k8s-write Skill 后激活',
+    skillName: 'k8s-write',
+    enabled: true,
+    toolBeanNames: ['deletePodTool'],
+  };
+
+  it('列表 / 新建 / 保存 / 删除', async () => {
+    await listToolGroups();
+    expect(lastCall().method).toBe('GET');
+    expect(lastCall().url).toBe('/api/tool-groups');
+
+    await createToolGroup(toolGroup);
+    expect(lastCall().method).toBe('POST');
+    expect(lastCall().url).toBe('/api/tool-groups');
+    expect(lastCall().body).toEqual(toolGroup);
+
+    await saveToolGroup('k8s_write_tools', toolGroup);
+    expect(lastCall().method).toBe('PUT');
+    expect(lastCall().url).toBe('/api/tool-groups/k8s_write_tools');
+
+    await deleteToolGroup('k8s_write_tools');
+    expect(lastCall().method).toBe('DELETE');
+    expect(lastCall().url).toBe('/api/tool-groups/k8s_write_tools');
+  });
+
+  it('groupKey 做 URL 编码', async () => {
+    await saveToolGroup('a/b', toolGroup);
+    expect(lastCall().url).toBe('/api/tool-groups/a%2Fb');
   });
 });
 

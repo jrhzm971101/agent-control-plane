@@ -35,6 +35,7 @@ import {
   listPrompts,
   listSkills,
   listToolCatalog,
+  listToolGroups,
   publishAgent,
   reloadAgent,
   reloadAllAgents,
@@ -108,7 +109,7 @@ const visible = computed(() => {
     // 展示名与 agent-name 都要能被搜到：前者是页面上看到的名字，后者是别处（配置、日志、
     // 回调 URL）引用它时用的名字 —— 只按其中一个搜，另一种输入会得到"明明有这个 agent
     // 却搜不出来"的结论。
-    return `${row.displayName} ${row.agentName} ${row.description ?? ''} ${(row.bizTags ?? []).join(' ')}`
+    return `${row.displayName} ${row.agentName} ${row.description ?? ''} ${(row.bizTags ?? []).join(' ')} ${(row.toolGroupKeys ?? []).join(' ')}`
       .toLowerCase()
       .includes(lower);
   });
@@ -163,6 +164,7 @@ const { data: prompts } = useQuery({ queryKey: queryKeys.prompts, queryFn: listP
 const { data: skills } = useQuery({ queryKey: queryKeys.skills, queryFn: listSkills });
 const { data: mcpServers } = useQuery({ queryKey: queryKeys.mcpServers, queryFn: listMcpServers });
 const { data: tools } = useQuery({ queryKey: queryKeys.toolCatalog, queryFn: listToolCatalog });
+const { data: toolGroups } = useQuery({ queryKey: queryKeys.toolGroups, queryFn: listToolGroups });
 const { data: middleware } = useQuery({
   queryKey: queryKeys.middlewareCatalog,
   queryFn: listMiddlewareCatalog,
@@ -181,6 +183,7 @@ interface WizardForm {
   bizTags: string[];
   promptKey: string;
   tools: string[];
+  toolGroupKeys: string[];
   middleware: string[];
   skillNames: string[];
   mcpNames: string[];
@@ -198,6 +201,7 @@ function blankForm(): WizardForm {
     bizTags: [],
     promptKey: '',
     tools: [],
+    toolGroupKeys: [],
     middleware: [],
     skillNames: [],
     mcpNames: [],
@@ -310,6 +314,7 @@ function buildBundle(agentName: string): AgentDefinitionBundle {
     },
     memory: null,
     workspace: null,
+    toolGroupKeys: form.value.toolGroupKeys.length ? form.value.toolGroupKeys : null,
     subAgents: [],
   };
 }
@@ -461,6 +466,7 @@ const removeMutation = useMutation({
         <!-- agent-name 降为次要索引：它与展示名分开之后，页面上只剩这一处能看到"库里
              到底叫什么"。复制去配 prompt / channel / 子 agent 引用时要用的是它，不是展示名。 -->
         <span class="tag-chip mono">{{ row.agentName }}</span>
+        <span v-if="row.toolGroupKeys?.length" class="tag-chip">工具组 {{ row.toolGroupKeys.length }}</span>
         <span v-if="row.category" class="tag-chip">{{ row.category }}</span>
         <span v-for="tag in row.bizTags ?? []" :key="tag" class="tag-chip">{{ tag }}</span>
       </template>
@@ -553,6 +559,32 @@ const removeMutation = useMutation({
               :value="item.beanName"
             />
           </el-select>
+        </el-form-item>
+
+        <el-form-item label="工具组">
+          <el-select
+            v-model="form.toolGroupKeys"
+            multiple
+            filterable
+            clearable
+            placeholder="不绑定工具组"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in toolGroups ?? []"
+              :key="item.groupKey"
+              :label="item.displayName"
+              :value="item.groupKey"
+              :disabled="!item.enabled"
+            >
+              <span class="row">
+                <span>{{ item.displayName }}</span>
+                <span class="spacer" />
+                <span class="hint mono">{{ item.groupKey }} · {{ item.skillName }}</span>
+              </span>
+            </el-option>
+          </el-select>
+          <div class="hint mt">直接工具与工具组可同时绑定；工具组由绑定的 Skill 激活。</div>
         </el-form-item>
 
         <el-form-item label="Middleware">

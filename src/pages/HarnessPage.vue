@@ -28,6 +28,7 @@ import {
   listAgents,
   listModels,
   listPrompts,
+  listToolGroups,
   publishAgent,
   reloadAgent,
   reloadAllAgents,
@@ -65,7 +66,7 @@ const visible = computed(() => {
   // 展示名与 agent-name 都参与检索：前者是页面上看到的名字，后者是子 agent 声明、
   // channel 兜底、日志里出现的名字（见 AgentsPage 同名注释）。
   return harnessAgents.value.filter((row) =>
-    `${row.displayName} ${row.agentName} ${row.description ?? ''} ${(row.bizTags ?? []).join(' ')}`
+    `${row.displayName} ${row.agentName} ${row.description ?? ''} ${(row.bizTags ?? []).join(' ')} ${(row.toolGroupKeys ?? []).join(' ')}`
       .toLowerCase()
       .includes(lower),
   );
@@ -99,6 +100,7 @@ interface HarnessForm {
   modelRef: string;
   maxIters: number | null;
   stateStore: string;
+  toolGroupKeys: string[];
   workspacePath: string;
   fsBackend: string;
   harnessAgentId: string;
@@ -115,6 +117,7 @@ function blankForm(): HarnessForm {
     maxIters: null,
     // 默认开启，口径与新建 REACT agent 一致（见 lib/stateStore.ts）
     stateStore: STATE_STORE_ON,
+    toolGroupKeys: [],
     workspacePath: '',
     fsBackend: 'LOCAL',
     harnessAgentId: '',
@@ -143,6 +146,12 @@ function modelOptionsFor(current: string | null): ReturnType<typeof modelSelectO
 const { data: prompts } = useQuery({
   queryKey: queryKeys.prompts,
   queryFn: listPrompts,
+  enabled: computed(() => dialogOpen.value),
+});
+
+const { data: toolGroups } = useQuery({
+  queryKey: queryKeys.toolGroups,
+  queryFn: listToolGroups,
   enabled: computed(() => dialogOpen.value),
 });
 
@@ -274,6 +283,7 @@ function buildBundle(): AgentDefinitionBundle {
       subagentSyncTimeoutSeconds: null,
     },
     // 子 agent 声明在详情页里加：建的时候还不知道要派发给谁
+    toolGroupKeys: form.value.toolGroupKeys.length ? form.value.toolGroupKeys : null,
     subAgents: [],
   };
 }
@@ -395,6 +405,7 @@ function handleCardCommand(command: unknown) {
       <template #tags>
         <!-- agent-name 降为次要索引：子 agent / channel 兜底 / 日志里引用的都是它 -->
         <span class="tag-chip mono">{{ row.agentName }}</span>
+        <span v-if="row.toolGroupKeys?.length" class="tag-chip">工具组 {{ row.toolGroupKeys.length }}</span>
         <span v-if="row.category" class="tag-chip">{{ row.category }}</span>
         <span v-for="tag in row.bizTags ?? []" :key="tag" class="tag-chip">{{ tag }}</span>
       </template>
@@ -510,6 +521,31 @@ function handleCardCommand(command: unknown) {
             :label="item.label"
             :value="item.value"
           />
+        </el-select>
+      </el-form-item>
+
+      <el-form-item label="工具组">
+        <el-select
+          v-model="form.toolGroupKeys"
+          multiple
+          filterable
+          clearable
+          placeholder="不绑定工具组"
+          style="width: 100%"
+        >
+          <el-option
+            v-for="item in toolGroups ?? []"
+            :key="item.groupKey"
+            :label="item.displayName"
+            :value="item.groupKey"
+            :disabled="!item.enabled"
+          >
+            <span class="row">
+              <span>{{ item.displayName }}</span>
+              <span class="spacer" />
+              <span class="hint mono">{{ item.groupKey }} · {{ item.skillName }}</span>
+            </span>
+          </el-option>
         </el-select>
       </el-form-item>
     </el-form>
