@@ -91,7 +91,7 @@ export default defineConfig(({ mode }) => {
      * 这个值会同时改写 index.html 里 /favicon.svg 这类绝对引用与路由 base，
      * 所以页面里不要写死任何以 / 开头的资源路径。
      */
-    base: env.VITE_PUBLIC_PATH || '/',
+    base: env.VITE_PUBLIC_PATH || '/agent/',
 
     plugins: [
       vue(),

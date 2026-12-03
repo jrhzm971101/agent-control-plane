@@ -69,11 +69,11 @@ export const PLATFORMS: PlatformEntry[] = [
     current: true,
   },
   {
-    code: 'admin',
+    code: 'personnel',
     name: '行政管理平台',
     en: 'Admin Platform',
     desc: '账号、角色与平台成员管理，以及跨平台的操作审计。',
-    path: (import.meta.env.VITE_ADMIN_URL ?? '').trim() || '/admin/',
+    path: (import.meta.env.VITE_PERSONNEL_URL ?? '').trim() || '/personnel/',
   },
 ];
 

@@ -13,10 +13,10 @@ Agent 控制面前端控制台。视觉按火山方舟（Ark）控制台皮肤�
 
 ```bash
 npm install
-npm run dev        # 开发服务器 http://localhost:5273，/api 反向代理到 9090
+npm run dev        # 开发服务器 http://localhost:5273/agent/，后端请求走 Vite 代理
 npm test           # 单元测试
 npm run typecheck  # vue-tsc 类型检查
-npm run build      # 类型检查 + 生产构建（页面挂根路径、接口不带平台前缀）
+npm run build      # 类型检查 + 生产构建（页面默认挂 /agent/）
 npm run build:deploy  # 部署到一体化平台：页面挂 /agent/、接口带 /agent-platform 前缀
 ```
 
@@ -28,6 +28,8 @@ npm run build:deploy  # 部署到一体化平台：页面挂 /agent/、接口带
 | `.env.local` | 本地开发覆盖项，例如 `VITE_API_BASE`、`VITE_TRACES_MOCK` | 否 |
 
 ## 页面
+
+所有页面都挂载在 `/agent/` 下，例如概览是 `/agent/`、Agents 列表是 `/agent/agents`。
 
 | 分组 | 路由 | 页面 |
 | --- | --- | --- |
@@ -102,7 +104,8 @@ VITE_API_BASE=                 # 只有把后端 SERVER_CONTEXT_PATH 设成空�
 
 前缀由 `src/lib/apiClient.ts` 的 `withApiBase` 在**唯一出口**（`apiResponse` 里的那次 fetch）统一补，调用方一律只写相对后端根的路径（`/api/...`）。新增接口不需要额外做什么 —— 包括直接消费 Response 的 SSE 订阅，它们也走同一个出口。
 
-部署用 `.env.deploy`（`npm run build:deploy`），它除了接口前缀，还把页面段设成门户预留的 `/agent/`（`VITE_PUBLIC_PATH`，同时作用于静态资源引用与路由 base）。
+开发与部署统一使用页面前缀 `/agent/`。`VITE_PUBLIC_PATH` 同时作用于静态资源引用与
+Vue Router base；未显式配置时 Vite 默认也回落到 `/agent/`。
 
 ### 登录票
 
