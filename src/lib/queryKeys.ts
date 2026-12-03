@@ -18,6 +18,7 @@ export const queryKeys = {
   overview: ['overview'] as const,
   agents: ['agents'] as const,
   agent: (agentId: string) => ['agents', agentId] as const,
+  agentPermissions: (agentId: string) => ['agents', agentId, 'permissions'] as const,
   toolGroups: ['tool-groups'] as const,
   toolGroup: (groupKey: string) => ['tool-groups', groupKey] as const,
   permissionRules: ['permission-rules'] as const,

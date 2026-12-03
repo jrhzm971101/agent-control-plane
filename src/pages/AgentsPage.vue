@@ -40,7 +40,7 @@ import {
   reloadAgent,
   reloadAllAgents,
 } from '@/api/controlplane';
-import type { AgentDefinitionBundle, AgentRow } from '@/api/controlplane/types';
+import type { AgentDefinitionBundle, AgentRow, PermissionMode } from '@/api/controlplane/types';
 import { notifyFailure, notifyPublish, notifySuccess } from '@/features/controlplane/feedback';
 import { queryKeys } from '@/lib/queryKeys';
 import { agentLink, chatLink } from '@/lib/links';
@@ -188,6 +188,7 @@ interface WizardForm {
   skillNames: string[];
   mcpNames: string[];
   modelRef: string;
+  permissionMode: PermissionMode;
   maxIters: number | null;
   stateStore: string;
 }
@@ -206,6 +207,7 @@ function blankForm(): WizardForm {
     skillNames: [],
     mcpNames: [],
     modelRef: '',
+    permissionMode: 'BYPASS',
     maxIters: null,
     // 默认开启：agent 绝大多数是拿来用的，而"没开状态存储"的表现是
     // 企微里聊两句就失忆 —— 那是需要回头查库才能发现的故障，不该是默认值。
@@ -286,6 +288,7 @@ function buildBundle(agentName: string): AgentDefinitionBundle {
       agentName: name,
       modelRef: form.value.modelRef || null,
       fallbackModelRef: null,
+      permissionMode: form.value.permissionMode,
       reasoningEffort: null,
       maxIters: form.value.maxIters,
       maxRetries: null,
@@ -654,6 +657,15 @@ const removeMutation = useMutation({
             <el-input-number v-model="form.maxIters" :min="1" style="width: 100%" />
           </el-form-item>
         </div>
+        <el-form-item label="运行期权限模式">
+          <el-select v-model="form.permissionMode" style="width: 100%">
+            <el-option label="BYPASS（兼容现有行为）" value="BYPASS" />
+            <el-option label="DEFAULT（未命中规则时询问）" value="DEFAULT" />
+            <el-option label="DONT_ASK（无人确认时拒绝）" value="DONT_ASK" />
+            <el-option label="EXPLORE（探索模式）" value="EXPLORE" />
+            <el-option label="ACCEPT_EDITS（编辑模式）" value="ACCEPT_EDITS" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="状态存储标记">
           <!--
             下拉而不是输入框：后端只判这一列"非不非空"，值的内容不参与任何逻辑，

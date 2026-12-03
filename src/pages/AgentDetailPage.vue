@@ -32,6 +32,7 @@ import {
   agentVersions,
   deleteAgent,
   getAgent,
+  getAgentPermissions,
   listAgents,
   listMcpServers,
   listModels,
@@ -88,6 +89,15 @@ const queryClient = useQueryClient();
 const { data: bundle, isLoading, error } = useQuery({
   queryKey: computed(() => queryKeys.agent(props.agentId)),
   queryFn: () => getAgent(props.agentId),
+});
+
+const {
+  data: permissionPreview,
+  isLoading: permissionLoading,
+  error: permissionError,
+} = useQuery({
+  queryKey: computed(() => queryKeys.agentPermissions(props.agentId)),
+  queryFn: () => getAgentPermissions(props.agentId),
 });
 
 /** 编辑副本：抽屉外的一切只读，改动都在这里累积，保存时整束提交。 */
@@ -544,6 +554,7 @@ const saveMutation = useMutation({
     // （version 自增、publishedVersion 归位）。同样要脱代理，理由同上。
     draft.value = toDraft(saved);
     void queryClient.invalidateQueries({ queryKey: queryKeys.agents });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.agentPermissions(props.agentId) });
     notifySuccess('已保存为草稿');
   },
   onError: (err) => notifyFailure(err, '保存失败'),
@@ -564,6 +575,7 @@ const publishMutation = useMutation({
     changeNote.value = '';
     void queryClient.invalidateQueries({ queryKey: queryKeys.agents });
     void queryClient.invalidateQueries({ queryKey: queryKeys.agent(props.agentId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.agentPermissions(props.agentId) });
     void queryClient.invalidateQueries({ queryKey: ['versions'] });
     notifyPublish(result);
   },
@@ -601,6 +613,36 @@ const deleteMutation = useMutation({
 
 const busy = computed(
   () => saveMutation.isPending.value || publishMutation.isPending.value || deleteMutation.isPending.value,
+);
+
+function permissionModeLabel(value: string | null | undefined): string {
+  if (value === 'DEFAULT') return 'DEFAULT · 未命中规则时询问';
+  if (value === 'DONT_ASK') return 'DONT_ASK · 无法询问时拒绝';
+  if (value === 'EXPLORE') return 'EXPLORE · 探索模式';
+  if (value === 'ACCEPT_EDITS') return 'ACCEPT_EDITS · 编辑模式';
+  return 'BYPASS · 兼容现有行为';
+}
+
+function permissionBehaviorLabel(value: string): string {
+  if (value === 'ALLOW') return '允许';
+  if (value === 'ASK') return '需要确认';
+  if (value === 'DENY') return '拒绝';
+  return value;
+}
+
+function permissionBehaviorTone(value: string): 'ok' | 'rw' | 'err' | 'off' {
+  if (value === 'ALLOW') return 'ok';
+  if (value === 'ASK') return 'rw';
+  if (value === 'DENY') return 'err';
+  return 'off';
+}
+
+const permissionToolCount = computed(() => permissionPreview.value?.tools?.length ?? 0);
+const permissionRuleCount = computed(() =>
+  (permissionPreview.value?.tools ?? []).reduce(
+    (count, tool) => count + tool.matchingRules.length,
+    0,
+  ),
 );
 
 /** 发布时写入快照的变更说明。 */
@@ -978,6 +1020,94 @@ async function confirmRollback(version: number) {
                   @update:model-value="(value) => setJson(rt, field.key, value)"
                   @update:valid="(ok) => (jsonValid[field.key] = ok)"
                 />
+              </div>
+            </div>
+          </PaneCard>
+        </div>
+      </el-tab-pane>
+
+      <!-- ============ 运行期权限 ============ -->
+      <el-tab-pane label="运行期权限" name="permissions">
+        <div class="stack">
+          <PaneCard title="权限模式">
+            <el-form v-if="rt" label-position="top">
+              <el-form-item label="未命中规则时的默认行为">
+                <el-select v-model="rt.permissionMode" style="width: 100%">
+                  <el-option label="BYPASS · 兼容现有行为" value="BYPASS" />
+                  <el-option label="DEFAULT · 未命中规则时询问" value="DEFAULT" />
+                  <el-option label="DONT_ASK · 无法询问时拒绝" value="DONT_ASK" />
+                  <el-option label="EXPLORE · 探索模式" value="EXPLORE" />
+                  <el-option label="ACCEPT_EDITS · 编辑模式" value="ACCEPT_EDITS" />
+                </el-select>
+              </el-form-item>
+            </el-form>
+            <AppNote class="mt">
+              规则优先级为 DENY → ASK → Tool.checkPermissions → ALLOW → PermissionMode。
+              BYPASS 只改变未命中规则时的默认行为，不会绕过显式 DENY。
+            </AppNote>
+          </PaneCard>
+
+          <PaneCard
+            title="有效工具与命中规则"
+            :right="`${permissionToolCount} 个工具 · ${permissionRuleCount} 条命中`"
+          >
+            <div class="row mb">
+              <span class="hint">预览基于已保存的 Agent 配置编译，不执行任何工具。</span>
+              <span class="spacer" />
+              <router-link class="rules-link" to="/permission-rules">维护权限规则</router-link>
+            </div>
+            <div v-if="permissionLoading" class="loading">加载权限预览…</div>
+            <AppNote v-else-if="permissionError" tone="warn">
+              {{ (permissionError as Error).message }}
+            </AppNote>
+            <EmptyState
+              v-else-if="(permissionPreview?.tools?.length ?? 0) === 0"
+              title="当前没有有效工具"
+              hint="请先给 Agent 绑定直接工具或工具组。"
+            />
+            <div v-else class="permission-tools">
+              <div
+                v-for="tool in permissionPreview?.tools ?? []"
+                :key="tool.toolName"
+                class="permission-tool"
+              >
+                <div class="permission-tool__hd">
+                  <span class="mono strong">{{ tool.toolName }}</span>
+                  <span class="hint mono">{{ tool.beanName }}</span>
+                  <span class="spacer" />
+                  <AppBadge :variant="tool.directlyBound ? 'ok' : 'external'">
+                    {{ tool.directlyBound ? '直接绑定' : '工具组成员' }}
+                  </AppBadge>
+                </div>
+                <div v-if="tool.toolGroups.length" class="permission-tool__groups">
+                  <span v-for="group in tool.toolGroups" :key="group" class="tag-chip mono">
+                    {{ group }}
+                  </span>
+                </div>
+                <p v-if="tool.matchingRules.length === 0" class="hint">
+                  没有命中规则，使用 {{ permissionModeLabel(rt?.permissionMode) }}。
+                </p>
+                <div v-else class="permission-rules">
+                  <div
+                    v-for="rule in tool.matchingRules"
+                    :key="rule.ruleKey"
+                    class="permission-rule"
+                  >
+                    <div class="permission-rule__main">
+                      <b>{{ rule.displayName }}</b>
+                      <span class="mono muted">{{ rule.ruleKey }}</span>
+                      <span class="hint">
+                        来源：{{ rule.matchSource }}
+                        <template v-if="rule.ruleContent">
+                          · 参数匹配 {{ rule.ruleContent }}
+                        </template>
+                      </span>
+                    </div>
+                    <AppBadge :variant="permissionBehaviorTone(rule.behavior)">
+                      {{ permissionBehaviorLabel(rule.behavior) }}
+                    </AppBadge>
+                  </div>
+                </div>
               </div>
             </div>
           </PaneCard>
@@ -1635,6 +1765,61 @@ async function confirmRollback(version: number) {
 }
 .sub__name {
   width: 260px;
+}
+.rules-link {
+  color: var(--pri-ink);
+  font-size: 12.5px;
+}
+.rules-link:focus-visible {
+  outline: 2px solid var(--pri-line);
+  outline-offset: 2px;
+}
+.permission-tools {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.permission-tool {
+  padding: 12px;
+  border: 1px solid var(--bd);
+  border-radius: var(--r-md);
+  background: var(--panel-soft);
+}
+.permission-tool__hd {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.permission-tool__groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.permission-rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.permission-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s3);
+  padding-top: var(--s2);
+  border-top: 1px solid var(--bd-soft);
+}
+.permission-rule__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.permission-rule__main b {
+  color: var(--t1);
+  font-size: 13.5px;
 }
 .tabs :deep(.el-tabs__content) {
   overflow: visible;

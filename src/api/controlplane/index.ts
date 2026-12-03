@@ -16,6 +16,7 @@
 import { ApiError, apiJson, buildUrl } from '@/lib/apiClient';
 import type {
   AgentDefinitionBundle,
+  AgentPermissionView,
   AgentRow,
   ChannelTypeDescriptor,
   ChannelUpsert,
@@ -302,6 +303,10 @@ export const reloadAgent = (name: string) =>
 
 export const reloadAllAgents = () =>
   request<{ agentCount: number }>('POST', '/api/agents/reload-all');
+
+/** 已保存 Agent 配置编译出的有效权限，只读且不执行工具。 */
+export const getAgentPermissions = (name: string) =>
+  request<AgentPermissionView>('GET', `/api/agents/${enc(name)}/permissions`);
 
 // ==================================================================================
 // 工具组（Agent 域授权）

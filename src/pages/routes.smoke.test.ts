@@ -39,6 +39,7 @@ import { router } from '@/app/router';
 import { queryKeys } from '@/lib/queryKeys';
 import type {
   AgentDefinitionBundle,
+  AgentPermissionView,
   AgentRow,
   ChannelTypeDescriptor,
   ChannelView,
@@ -179,6 +180,7 @@ const REACT_BUNDLE: AgentDefinitionBundle = {
     agentName: 'test_agent',
     modelRef: null,
     fallbackModelRef: null,
+    permissionMode: 'BYPASS',
     reasoningEffort: null,
     maxIters: null,
     maxRetries: null,
@@ -322,6 +324,20 @@ const HARNESS_BUNDLE: AgentDefinitionBundle = {
   ],
 };
 
+const AGENT_PERMISSION: AgentPermissionView = {
+  agentName: 'test_agent',
+  permissionMode: 'BYPASS',
+  tools: [
+    {
+      toolName: 'gitlabCommitDiff',
+      beanName: 'gitlabCommitDiff',
+      directlyBound: true,
+      toolGroups: [],
+      matchingRules: [],
+    },
+  ],
+};
+
 const PROMPTS: PromptEntity[] = [
   {
     promptKey: 'deployment_agent',
@@ -350,6 +366,7 @@ const TOOLS: ToolMeta[] = [
     beanName: 'gitlabCommitDiff',
     description: '查一次提交的差异',
     parameters: [{ name: 'commitSha', description: '提交 sha' }],
+    kind: 'ANNOTATION',
   },
 ];
 
@@ -1529,7 +1546,12 @@ const RESPONSES: Record<string, unknown> = {
   '/api/models/ds-flash/versions': [],
   '/api/agents': [REACT_AGENT, HARNESS_AGENT],
   '/api/agents/test_agent': REACT_BUNDLE,
+  '/api/agents/test_agent/permissions': AGENT_PERMISSION,
   '/api/agents/smoke_harness': HARNESS_BUNDLE,
+  '/api/agents/smoke_harness/permissions': {
+    ...AGENT_PERMISSION,
+    agentName: 'smoke_harness',
+  },
   '/api/agents/test_agent/versions': [],
   '/api/agents/smoke_harness/versions': [],
   '/api/agents/tools/available': TOOLS,
@@ -1708,6 +1730,7 @@ const CASES: RouteCase[] = [
   { path: '/agents', title: 'Agents', page: 'AgentsPage' },
   { path: '/agents/test_agent', title: 'Agent 详情 · test_agent', page: 'AgentDetailPage（REACT）' },
   { path: '/agents/test_agent?tab=runtime', title: 'Agent 详情 · test_agent', page: 'AgentDetailPage（运行时页）' },
+  { path: '/agents/test_agent?tab=permissions', title: 'Agent 详情 · test_agent', page: 'AgentDetailPage（运行期权限页）' },
   { path: '/agents/test_agent?tab=memory', title: 'Agent 详情 · test_agent', page: 'AgentDetailPage（上下文与记忆页）' },
   { path: '/harness', title: 'Harness 工作台', page: 'HarnessPage' },
   { path: '/harness/smoke_harness', title: 'Harness 工作台 · smoke_harness', page: 'AgentDetailPage（HARNESS 入口）' },
@@ -1794,6 +1817,31 @@ describe('工具与工具组的影响规则', () => {
       expect(wrapper.text()).toContain('工具组级规则');
       expect(wrapper.text()).toContain(PERMISSION_RULES[0].displayName);
       expect(wrapper.text()).toContain('成员工具');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+});
+
+describe('Agent 运行期权限预览', () => {
+  beforeEach(() => {
+    installFetchStub();
+    warnSpy = spyOnWarnings();
+  });
+
+  afterEach(() => {
+    verifyNoUnresolvedComponents(warnSpy);
+    vi.unstubAllGlobals();
+  });
+
+  it('展示默认权限模式和有效工具', async () => {
+    const wrapper = await mountRoute('/agents/test_agent?tab=permissions');
+    try {
+      await flushPromises();
+      expect(wrapper.text()).toContain('权限模式');
+      expect(wrapper.text()).toContain('BYPASS');
+      expect(wrapper.text()).toContain('gitlabCommitDiff');
+      expect(wrapper.text()).toContain('维护权限规则');
     } finally {
       wrapper.unmount();
     }

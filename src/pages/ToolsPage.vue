@@ -215,6 +215,13 @@ const selectedDescription = computed(() => selected.value?.description?.trim() |
           <span class="mono">{{ row.beanName }}</span>
         </template>
       </el-table-column>
+      <el-table-column label="定义方式" width="120">
+        <template #default="{ row }">
+          <AppBadge :variant="row.kind === 'AGENT_TOOL' ? 'external' : 'react'">
+            {{ row.kind === 'AGENT_TOOL' ? 'ToolBase' : '@Tool' }}
+          </AppBadge>
+        </template>
+      </el-table-column>
       <el-table-column label="说明" min-width="300" show-overflow-tooltip>
         <template #default="{ row }">
           <span :class="{ muted: !row.description }">{{ row.description?.trim() || '—' }}</span>

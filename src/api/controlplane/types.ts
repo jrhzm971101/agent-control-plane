@@ -37,6 +37,14 @@ export type AgentType = 'REACT' | 'HARNESS';
 /** 三态开关。见文件头第 3 条。 */
 export type TriState = boolean | null;
 
+/** AgentScope 运行期权限默认模式。 */
+export type PermissionMode =
+  | 'DEFAULT'
+  | 'ACCEPT_EDITS'
+  | 'EXPLORE'
+  | 'BYPASS'
+  | 'DONT_ASK';
+
 /** 每张受治理的表都带的「版本 + 审计」列。 */
 export interface Governed {
   status: ResourceStatus;
@@ -353,6 +361,8 @@ export interface AgentRuntimeEntity {
   modelRef: string | null;
   /** 兜底模型 bean 名；空则不套任何默认（与 modelRef 的默认行为不对称，是刻意的）。 */
   fallbackModelRef: string | null;
+  /** 工具调用权限默认模式；规则仍然优先于 mode 的放行默认值。 */
+  permissionMode: PermissionMode | null;
   /** low | medium | high。 */
   reasoningEffort: string | null;
   maxIters: number | null;
@@ -679,6 +689,30 @@ export interface PermissionRuleUpsert {
   targets: PermissionRuleTargetRef[];
 }
 
+/** Agent 有效权限预览中的单条命中规则。 */
+export interface PermissionRuleMatchView {
+  ruleKey: string;
+  displayName: string;
+  behavior: PermissionBehavior;
+  ruleContent: string | null;
+  /** TOOL 或 TOOL_GROUP:groupKey。 */
+  matchSource: string;
+}
+
+export interface ToolPermissionView {
+  toolName: string;
+  beanName: string;
+  directlyBound: boolean;
+  toolGroups: string[];
+  matchingRules: PermissionRuleMatchView[];
+}
+
+export interface AgentPermissionView {
+  agentName: string;
+  permissionMode: PermissionMode;
+  tools: ToolPermissionView[];
+}
+
 /** 版本快照的列表投影（不含 snapshot_json，页面只需要这四列）。 */
 export interface ResourceVersionInfo {
   version: number;
@@ -703,6 +737,8 @@ export interface ToolMeta {
   beanName: string;
   description: string | null;
   parameters: Array<{ name: string; description: string | null }> | null;
+  /** ANNOTATION = 普通 Bean 的 @Tool 方法；AGENT_TOOL = Bean 本身实现 AgentTool/ToolBase。 */
+  kind: 'ANNOTATION' | 'AGENT_TOOL';
 }
 
 /** 中间件目录项。 */

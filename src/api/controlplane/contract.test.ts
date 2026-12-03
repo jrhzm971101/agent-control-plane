@@ -33,6 +33,7 @@ import {
   deleteSkill,
   deleteToolGroup,
   getAgent,
+  getAgentPermissions,
   getChannel,
   getGateway,
   getMiddlewareChain,
@@ -239,6 +240,9 @@ describe('Agent 路由', () => {
 
     await getAgent('workwx_batch_agent');
     expect(lastCall().url).toBe('/api/agents/workwx_batch_agent');
+
+    await getAgentPermissions('a1');
+    expect(lastCall().url).toBe('/api/agents/a1/permissions');
 
     await createAgent(bundle);
     expect(lastCall().method).toBe('POST');
