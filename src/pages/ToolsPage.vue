@@ -18,8 +18,13 @@
  */
 import { computed, ref } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
-import { listAgents, listToolCatalog } from '@/api/controlplane';
-import type { ToolMeta } from '@/api/controlplane/types';
+import {
+  listAgents,
+  listPermissionRules,
+  listToolCatalog,
+  listToolGroups,
+} from '@/api/controlplane';
+import type { PermissionRuleView, ToolMeta } from '@/api/controlplane/types';
 import { queryKeys } from '@/lib/queryKeys';
 import { agentDisplayName } from '@/lib/agentDisplay';
 import FilterBar from '@/components/ui/FilterBar.vue';
@@ -27,12 +32,21 @@ import FilterField from '@/components/ui/FilterField.vue';
 import FilterChips from '@/components/ui/FilterChips.vue';
 import TableCard from '@/components/ui/TableCard.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
+import AppBadge from '@/components/ui/AppBadge.vue';
 
 const { data: tools, isLoading, error } = useQuery({
   queryKey: queryKeys.toolCatalog,
   queryFn: listToolCatalog,
 });
 const { data: agents } = useQuery({ queryKey: queryKeys.agents, queryFn: listAgents });
+const { data: toolGroups } = useQuery({
+  queryKey: queryKeys.toolGroups,
+  queryFn: listToolGroups,
+});
+const { data: permissionRules } = useQuery({
+  queryKey: queryKeys.permissionRules,
+  queryFn: listPermissionRules,
+});
 
 /** agent 标识 → 展示名；挂载方列表与筛选下拉都展示 agent，给人看的该是名字。 */
 const displayNameOf = computed(() => agentDisplayName(agents.value));
@@ -53,6 +67,61 @@ const mountedBy = computed(() => {
 });
 
 const mountedOf = (beanName: string) => mountedBy.value.get(beanName) ?? [];
+
+/** 工具 bean → 所在工具组键。用于把 ToolGroup 规则展开成“影响这个工具”的规则。 */
+const groupsByToolBean = computed(() => {
+  const map = new Map<string, string[]>();
+  for (const group of toolGroups.value ?? []) {
+    for (const tool of group.tools) {
+      const groups = map.get(tool.beanName) ?? [];
+      groups.push(group.groupKey);
+      map.set(tool.beanName, groups);
+    }
+  }
+  return map;
+});
+
+/** 工具名 + bean 名 → 直接 Tool 规则与所在 ToolGroup 规则。 */
+const rulesByToolBean = computed(() => {
+  const map = new Map<string, PermissionRuleView[]>();
+  for (const tool of tools.value ?? []) {
+    const groupKeys = new Set(groupsByToolBean.value.get(tool.beanName) ?? []);
+    const affected = (permissionRules.value ?? []).filter((rule) =>
+      rule.targets.some(
+        (target) =>
+          (target.targetType === 'TOOL' && target.targetKey === tool.name) ||
+          (target.targetType === 'TOOL_GROUP' && groupKeys.has(target.targetKey)),
+      ),
+    );
+    map.set(tool.beanName, affected);
+  }
+  return map;
+});
+
+const affectedRulesOf = (tool: ToolMeta) => rulesByToolBean.value.get(tool.beanName) ?? [];
+
+function ruleBehaviorLabel(rule: PermissionRuleView): string {
+  if (rule.behavior === 'ALLOW') return '允许';
+  if (rule.behavior === 'ASK') return '需要确认';
+  return '拒绝';
+}
+
+function ruleBehaviorTone(rule: PermissionRuleView): 'ok' | 'rw' | 'err' {
+  if (rule.behavior === 'ALLOW') return 'ok';
+  if (rule.behavior === 'ASK') return 'rw';
+  return 'err';
+}
+
+function ruleSource(rule: PermissionRuleView, tool: ToolMeta): string {
+  if (rule.targets.some((target) => target.targetType === 'TOOL' && target.targetKey === tool.name)) {
+    return '直接作用于工具';
+  }
+  const groupKeys = groupsByToolBean.value.get(tool.beanName) ?? [];
+  const matched = rule.targets.find(
+    (target) => target.targetType === 'TOOL_GROUP' && groupKeys.includes(target.targetKey),
+  );
+  return matched ? `经工具组 ${matched.targetKey}` : '';
+}
 
 /** agent 下拉选项只列真的挂了工具的，避免给出十几个必然筛出空集的选项。 */
 const agentOptions = computed(() =>
@@ -78,7 +147,11 @@ const visible = computed(() => {
     if (usageChip.value === 'unused' && mountedOf(row.beanName).length > 0) return false;
     if (agentFilter.value && !mountedOf(row.beanName).includes(agentFilter.value)) return false;
     if (!lower) return true;
-    return `${row.name} ${row.beanName} ${row.description ?? ''}`.toLowerCase().includes(lower);
+    return `${row.name} ${row.beanName} ${row.description ?? ''} ${affectedRulesOf(row)
+      .map((rule) => `${rule.displayName} ${rule.ruleKey}`)
+      .join(' ')}`
+      .toLowerCase()
+      .includes(lower);
   });
 });
 
@@ -157,6 +230,18 @@ const selectedDescription = computed(() => selected.value?.description?.trim() |
           <span class="mono">{{ mountedOf(row.beanName).length }}</span>
         </template>
       </el-table-column>
+      <el-table-column label="影响规则" min-width="100" align="right">
+        <template #default="{ row }">
+          <button
+            type="button"
+            class="rule-count"
+            :aria-label="`查看 ${row.name} 的影响规则`"
+            @click.stop="openDetail(row)"
+          >
+            {{ affectedRulesOf(row).length }}
+          </button>
+        </template>
+      </el-table-column>
     </el-table>
   </TableCard>
 
@@ -199,6 +284,25 @@ const selectedDescription = computed(() => selected.value?.description?.trim() |
               class="tag-chip"
               :title="name"
             >{{ displayNameOf(name) }}</span>
+          </div>
+        </div>
+
+        <div class="sec">
+          <div class="sec__hd">
+            <h3>影响规则</h3>
+            <span class="hint">{{ affectedRulesOf(selected).length }} 条</span>
+            <router-link class="rules-link" to="/permission-rules">去维护</router-link>
+          </div>
+          <p v-if="affectedRulesOf(selected).length === 0" class="hint">暂无权限规则。</p>
+          <div v-else class="rule-list">
+            <div v-for="rule in affectedRulesOf(selected)" :key="rule.ruleKey" class="rule-item">
+              <div class="rule-item__main">
+                <span class="strong">{{ rule.displayName }}</span>
+                <span class="mono muted">{{ rule.ruleKey }}</span>
+              </div>
+              <AppBadge :variant="ruleBehaviorTone(rule)">{{ ruleBehaviorLabel(rule) }}</AppBadge>
+              <span class="rule-source">{{ ruleSource(rule, selected) }}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -262,5 +366,50 @@ const selectedDescription = computed(() => selected.value?.description?.trim() |
   color: var(--t2);
   font-size: 13px;
   line-height: 1.6;
+}
+.rule-count {
+  min-width: 28px;
+  padding: 2px 7px;
+  border: 1px solid var(--pri-line);
+  border-radius: var(--r-sm);
+  background: var(--pri-soft);
+  color: var(--pri-ink);
+  font: 600 12.5px/20px var(--mono);
+  cursor: pointer;
+}
+.rule-count:focus-visible,
+.rules-link:focus-visible {
+  outline: 2px solid var(--pri-line);
+  outline-offset: 2px;
+}
+.rules-link {
+  margin-left: auto;
+  color: var(--pri-ink);
+  font-size: 12.5px;
+}
+.rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.rule-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px var(--s3);
+  padding: 10px 12px;
+  border: 1px solid var(--bd-soft);
+  border-radius: var(--r-md);
+  background: var(--panel-soft);
+}
+.rule-item__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rule-source {
+  grid-column: 1 / -1;
+  color: var(--t3);
+  font-size: 12px;
 }
 </style>

@@ -75,6 +75,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { key: 'tools', label: '工具', path: '/tools' },
       { key: 'tool-groups', label: '工具组', path: '/tool-groups' },
+      { key: 'permission-rules', label: '权限规则', path: '/permission-rules' },
       { key: 'skills', label: 'Skills', path: '/skills' },
       { key: 'prompts', label: 'Prompt', path: '/prompts' },
       { key: 'mcp', label: 'MCP 服务', path: '/mcp' },

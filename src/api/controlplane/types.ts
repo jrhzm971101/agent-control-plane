@@ -640,6 +640,45 @@ export interface ToolGroupUpsert {
   toolBeanNames: string[];
 }
 
+// ==================================================================================
+// PermissionRule（md_permission_rule + md_permission_rule_target）
+// ==================================================================================
+
+export type PermissionBehavior = 'ALLOW' | 'ASK' | 'DENY';
+export type PermissionTargetType = 'TOOL' | 'TOOL_GROUP';
+
+/** Tool 目标使用模型侧 @Tool 名；ToolGroup 目标使用 groupKey。 */
+export interface PermissionRuleTargetRef {
+  targetType: PermissionTargetType;
+  targetKey: string;
+}
+
+export interface PermissionRuleView {
+  ruleKey: string;
+  displayName: string;
+  description: string | null;
+  behavior: PermissionBehavior;
+  ruleContent: string | null;
+  enabled: boolean;
+  version: number;
+  targets: PermissionRuleTargetRef[];
+  createdAtMs: number | null;
+  updatedAtMs: number | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+}
+
+/** 新增/保存请求；targets 为整体替换。 */
+export interface PermissionRuleUpsert {
+  ruleKey: string;
+  displayName: string;
+  description: string | null;
+  behavior: PermissionBehavior;
+  ruleContent: string | null;
+  enabled: boolean;
+  targets: PermissionRuleTargetRef[];
+}
+
 /** 版本快照的列表投影（不含 snapshot_json，页面只需要这四列）。 */
 export interface ResourceVersionInfo {
   version: number;

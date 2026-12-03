@@ -21,12 +21,14 @@ import {
   createAgent,
   createChannel,
   createMcpServer,
+  createPermissionRule,
   createPrompt,
   createSkill,
   createToolGroup,
   deleteAgent,
   deleteChannel,
   deleteMcpServer,
+  deletePermissionRule,
   deletePrompt,
   deleteSkill,
   deleteToolGroup,
@@ -34,12 +36,14 @@ import {
   getChannel,
   getGateway,
   getMiddlewareChain,
+  getPermissionRule,
   getPrompt,
   getSkill,
   listAgents,
   listChannels,
   listChannelTypes,
   listMiddlewareCatalog,
+  listPermissionRules,
   listPrompts,
   listSkills,
   listToolGroups,
@@ -65,6 +69,7 @@ import {
   saveChannel,
   saveGateway,
   saveMcpServer,
+  savePermissionRule,
   savePrompt,
   saveSkill,
   saveToolGroup,
@@ -75,6 +80,7 @@ import type {
   AgentDefinitionBundle,
   ChannelUpsert,
   McpServerEntity,
+  PermissionRuleUpsert,
   PromptEntity,
   SkillMetaEntity,
   ToolGroupUpsert,
@@ -299,6 +305,48 @@ describe('工具组路由', () => {
   it('groupKey 做 URL 编码', async () => {
     await saveToolGroup('a/b', toolGroup);
     expect(lastCall().url).toBe('/api/tool-groups/a%2Fb');
+  });
+});
+
+describe('权限规则路由', () => {
+  const permissionRule: PermissionRuleUpsert = {
+    ruleKey: 'ask-delete-pod',
+    displayName: '删除 Pod 前确认',
+    description: null,
+    behavior: 'ASK',
+    ruleContent: null,
+    enabled: true,
+    targets: [
+      { targetType: 'TOOL', targetKey: 'delete_pod' },
+      { targetType: 'TOOL_GROUP', targetKey: 'k8s_write_tools' },
+    ],
+  };
+
+  it('列表 / 详情 / 新建 / 保存 / 删除', async () => {
+    await listPermissionRules();
+    expect(lastCall().method).toBe('GET');
+    expect(lastCall().url).toBe('/api/permission-rules');
+
+    await getPermissionRule('ask-delete-pod');
+    expect(lastCall().url).toBe('/api/permission-rules/ask-delete-pod');
+
+    await createPermissionRule(permissionRule);
+    expect(lastCall().method).toBe('POST');
+    expect(lastCall().url).toBe('/api/permission-rules');
+    expect(lastCall().body).toEqual(permissionRule);
+
+    await savePermissionRule('ask-delete-pod', permissionRule);
+    expect(lastCall().method).toBe('PUT');
+    expect(lastCall().url).toBe('/api/permission-rules/ask-delete-pod');
+
+    await deletePermissionRule('ask-delete-pod');
+    expect(lastCall().method).toBe('DELETE');
+    expect(lastCall().url).toBe('/api/permission-rules/ask-delete-pod');
+  });
+
+  it('ruleKey 做 URL 编码', async () => {
+    await savePermissionRule('a/b', permissionRule);
+    expect(lastCall().url).toBe('/api/permission-rules/a%2Fb');
   });
 });
 

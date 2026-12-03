@@ -49,6 +49,7 @@ import type {
   ModelDetail,
   ModelDefaults,
   ModelRow,
+  PermissionRuleView,
   PromptEntity,
   SkillMetaEntity,
   ToolGroupView,
@@ -366,6 +367,40 @@ const TOOL_GROUPS: ToolGroupView[] = [
         description: TOOLS[0].description,
       },
     ],
+    createdAtMs: 1_790_000_000_000,
+    updatedAtMs: 1_790_000_000_000,
+    createdBy: 'console',
+    updatedBy: 'console',
+  },
+];
+
+const PERMISSION_RULES: PermissionRuleView[] = [
+  {
+    ruleKey: 'ask-git-diff',
+    displayName: '查询提交差异前确认',
+    description: '冒烟测试规则',
+    behavior: 'ASK',
+    ruleContent: null,
+    enabled: true,
+    version: 1,
+    targets: [
+      { targetType: 'TOOL', targetKey: TOOLS[0].name },
+      { targetType: 'TOOL_GROUP', targetKey: TOOL_GROUPS[0].groupKey },
+    ],
+    createdAtMs: 1_790_000_000_000,
+    updatedAtMs: 1_790_000_000_000,
+    createdBy: 'console',
+    updatedBy: 'console',
+  },
+  {
+    ruleKey: 'allow-git-group',
+    displayName: 'Git 工具组默认允许',
+    description: '只通过工具组目标生效',
+    behavior: 'ALLOW',
+    ruleContent: null,
+    enabled: true,
+    version: 1,
+    targets: [{ targetType: 'TOOL_GROUP', targetKey: TOOL_GROUPS[0].groupKey }],
     createdAtMs: 1_790_000_000_000,
     updatedAtMs: 1_790_000_000_000,
     createdBy: 'console',
@@ -1499,6 +1534,7 @@ const RESPONSES: Record<string, unknown> = {
   '/api/agents/smoke_harness/versions': [],
   '/api/agents/tools/available': TOOLS,
   '/api/tool-groups': TOOL_GROUPS,
+  '/api/permission-rules': PERMISSION_RULES,
   '/api/resources/prompts': PROMPTS,
   '/api/resources/skills': SKILLS,
   '/api/resources/mcp': MCPS,
@@ -1683,6 +1719,7 @@ const CASES: RouteCase[] = [
   { path: '/workflows/wf-test', title: '工作流 · wf-test', page: 'WorkflowDesignerPage（设计）' },
   { path: '/tools', title: '工具', page: 'ToolsPage' },
   { path: '/tool-groups', title: '工具组', page: 'ToolGroupsPage' },
+  { path: '/permission-rules', title: '权限规则', page: 'PermissionRulesPage' },
   { path: '/skills', title: 'Skills', page: 'SkillsPage' },
   { path: '/prompts', title: 'Prompt', page: 'PromptsPage' },
   { path: '/mcp', title: 'MCP 服务', page: 'McpPage' },
@@ -1714,6 +1751,50 @@ describe('全部路由都能渲染', () => {
       expect(wrapper.find('.tab.on .tab__t').text()).toBe(routeCase.title);
     } finally {
       // 不卸载的话下一次 mount 会与上一棵树共存，queryClient 的 watcher 也在跑
+      wrapper.unmount();
+    }
+  });
+});
+
+describe('工具与工具组的影响规则', () => {
+  beforeEach(() => {
+    installFetchStub();
+    warnSpy = spyOnWarnings();
+  });
+
+  afterEach(() => {
+    verifyNoUnresolvedComponents(warnSpy);
+    vi.unstubAllGlobals();
+  });
+
+  it('工具详情汇总直接规则和所在工具组规则', async () => {
+    const wrapper = await mountRoute('/tools');
+    try {
+      await flushPromises();
+      const row = wrapper.find('.el-table__row');
+      expect(row.exists()).toBe(true);
+      await row.trigger('click');
+      await flushPromises();
+      expect(wrapper.text()).toContain('影响规则');
+      expect(wrapper.text()).toContain(PERMISSION_RULES[0].displayName);
+      expect(wrapper.text()).toContain('经工具组');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('工具组规则弹窗区分组级规则和成员工具规则', async () => {
+    const wrapper = await mountRoute('/tool-groups');
+    try {
+      await flushPromises();
+      const button = wrapper.find('button.rule-count');
+      expect(button.exists()).toBe(true);
+      await button.trigger('click');
+      await flushPromises();
+      expect(wrapper.text()).toContain('工具组级规则');
+      expect(wrapper.text()).toContain(PERMISSION_RULES[0].displayName);
+      expect(wrapper.text()).toContain('成员工具');
+    } finally {
       wrapper.unmount();
     }
   });

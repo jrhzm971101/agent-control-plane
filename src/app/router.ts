@@ -163,6 +163,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/ToolGroupsPage.vue'),
   },
   {
+    path: '/permission-rules',
+    name: 'permission-rules',
+    meta: { wide: true },
+    component: () => import('@/pages/PermissionRulesPage.vue'),
+  },
+  {
     path: '/skills',
     name: 'skills',
     meta: { wide: true },

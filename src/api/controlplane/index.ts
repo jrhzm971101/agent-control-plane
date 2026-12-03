@@ -39,6 +39,8 @@ import type {
   ModelRow,
   MiddlewareMeta,
   ManagedGateway,
+  PermissionRuleUpsert,
+  PermissionRuleView,
   PromptEntity,
   PublishResult,
   ResourceVersionInfo,
@@ -319,6 +321,26 @@ export const saveToolGroup = (groupKey: string, body: ToolGroupUpsert) =>
 
 export const deleteToolGroup = (groupKey: string) =>
   request<{ deleted: string }>('DELETE', `/api/tool-groups/${enc(groupKey)}`);
+
+// ==================================================================================
+// PermissionRule
+// ==================================================================================
+
+export const listPermissionRules = () =>
+  request<PermissionRuleView[]>('GET', '/api/permission-rules');
+
+export const getPermissionRule = (ruleKey: string) =>
+  request<PermissionRuleView>('GET', `/api/permission-rules/${enc(ruleKey)}`);
+
+export const createPermissionRule = (body: PermissionRuleUpsert) =>
+  request<PermissionRuleView>('POST', '/api/permission-rules', body);
+
+/** 路径上的 ruleKey 是权威；创建后不可改名。 */
+export const savePermissionRule = (ruleKey: string, body: PermissionRuleUpsert) =>
+  request<PermissionRuleView>('PUT', `/api/permission-rules/${enc(ruleKey)}`, body);
+
+export const deletePermissionRule = (ruleKey: string) =>
+  request<{ deleted: string }>('DELETE', `/api/permission-rules/${enc(ruleKey)}`);
 
 // ==================================================================================
 // 只读目录（工具与中间件不落库）

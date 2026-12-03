@@ -11,12 +11,13 @@ import { ElMessageBox } from 'element-plus';
 import {
   createToolGroup,
   deleteToolGroup,
+  listPermissionRules,
   listSkills,
   listToolCatalog,
   listToolGroups,
   saveToolGroup,
 } from '@/api/controlplane';
-import type { ToolGroupUpsert, ToolGroupView } from '@/api/controlplane/types';
+import type { PermissionRuleView, ToolGroupUpsert, ToolGroupView } from '@/api/controlplane/types';
 import { notifyFailure, notifySuccess } from '@/features/controlplane/feedback';
 import { formatRelative } from '@/lib/format';
 import { queryKeys } from '@/lib/queryKeys';
@@ -45,6 +46,10 @@ const { data: skills } = useQuery({
   queryKey: queryKeys.skills,
   queryFn: listSkills,
 });
+const { data: permissionRules } = useQuery({
+  queryKey: queryKeys.permissionRules,
+  queryFn: listPermissionRules,
+});
 
 const list = computed(() => groups.value ?? []);
 
@@ -68,6 +73,7 @@ const visible = computed(() => {
       row.displayName,
       row.description ?? '',
       ...row.tools.map((tool) => `${tool.toolName} ${tool.beanName}`),
+      ...affectedRulesOfGroup(row).map((entry) => `${entry.rule.displayName} ${entry.source}`),
     ]
       .join(' ')
       .toLowerCase()
@@ -228,6 +234,52 @@ function toolSummary(row: ToolGroupView): string {
 function toolTitle(row: ToolGroupView): string {
   return row.tools.map((tool) => `${tool.toolName}（${tool.beanName}）`).join('\n');
 }
+
+// ==================== 影响规则（只读） ====================
+
+interface ImpactedRule {
+  rule: PermissionRuleView;
+  source: string;
+}
+
+function affectedRulesOfGroup(group: ToolGroupView): ImpactedRule[] {
+  const memberToolNames = new Set(group.tools.map((tool) => tool.toolName));
+  const result: ImpactedRule[] = [];
+  for (const rule of permissionRules.value ?? []) {
+    const groupTarget = rule.targets.some(
+      (target) => target.targetType === 'TOOL_GROUP' && target.targetKey === group.groupKey,
+    );
+    const memberTargets = rule.targets
+      .filter((target) => target.targetType === 'TOOL' && memberToolNames.has(target.targetKey))
+      .map((target) => target.targetKey);
+    if (!groupTarget && memberTargets.length === 0) continue;
+    const sources: string[] = [];
+    if (groupTarget) sources.push('工具组级规则');
+    if (memberTargets.length > 0) sources.push(`成员工具：${memberTargets.join('、')}`);
+    result.push({ rule, source: sources.join('；') });
+  }
+  return result;
+}
+
+function ruleBehaviorLabel(rule: PermissionRuleView): string {
+  if (rule.behavior === 'ALLOW') return '允许';
+  if (rule.behavior === 'ASK') return '需要确认';
+  return '拒绝';
+}
+
+function ruleBehaviorTone(rule: PermissionRuleView): 'ok' | 'rw' | 'err' {
+  if (rule.behavior === 'ALLOW') return 'ok';
+  if (rule.behavior === 'ASK') return 'rw';
+  return 'err';
+}
+
+const ruleImpactOpen = ref(false);
+const ruleImpactGroup = ref<ToolGroupView | null>(null);
+
+function openRuleImpact(group: ToolGroupView) {
+  ruleImpactGroup.value = group;
+  ruleImpactOpen.value = true;
+}
 </script>
 
 <template>
@@ -289,14 +341,27 @@ function toolTitle(row: ToolGroupView): string {
           </AppBadge>
         </template>
       </el-table-column>
+      <el-table-column label="影响规则" width="110" align="center">
+        <template #default="{ row }">
+          <button
+            type="button"
+            class="rule-count"
+            :aria-label="`查看 ${row.displayName} 的影响规则`"
+            @click="openRuleImpact(row)"
+          >
+            {{ affectedRulesOfGroup(row).length }}
+          </button>
+        </template>
+      </el-table-column>
       <el-table-column label="最近修改" width="120">
         <template #default="{ row }">
           <span class="muted">{{ formatRelative(row.updatedAtMs) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="140" align="right">
+      <el-table-column label="操作" width="180" align="right">
         <template #default="{ row }">
           <el-button text size="small" @click="openEdit(row)">编辑</el-button>
+          <el-button text size="small" @click="openRuleImpact(row)">规则</el-button>
           <el-button
             text
             size="small"
@@ -417,6 +482,43 @@ function toolTitle(row: ToolGroupView): string {
       </el-button>
     </template>
   </el-dialog>
+
+  <el-dialog
+    v-model="ruleImpactOpen"
+    :title="ruleImpactGroup ? `影响规则 · ${ruleImpactGroup.displayName}` : '影响规则'"
+    width="min(720px, calc(100vw - 32px))"
+  >
+    <template v-if="ruleImpactGroup">
+      <div class="impact-head">
+        <span>
+          汇总工具组级规则和成员工具规则。本页只读展示，规则维护统一在权限规则页完成。
+        </span>
+        <router-link class="impact-link" to="/permission-rules">去维护规则</router-link>
+      </div>
+      <p v-if="affectedRulesOfGroup(ruleImpactGroup).length === 0" class="impact-empty">
+        暂无影响规则。
+      </p>
+      <div v-else class="impact-list">
+        <div
+          v-for="entry in affectedRulesOfGroup(ruleImpactGroup)"
+          :key="entry.rule.ruleKey"
+          class="impact-item"
+        >
+          <div class="impact-item__main">
+            <b>{{ entry.rule.displayName }}</b>
+            <span class="mono muted">{{ entry.rule.ruleKey }}</span>
+            <span class="impact-source">{{ entry.source }}</span>
+          </div>
+          <AppBadge :variant="ruleBehaviorTone(entry.rule)">
+            {{ ruleBehaviorLabel(entry.rule) }}
+          </AppBadge>
+        </div>
+      </div>
+    </template>
+    <template #footer>
+      <el-button type="primary" @click="ruleImpactOpen = false">关闭</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>
@@ -441,6 +543,68 @@ function toolTitle(row: ToolGroupView): string {
   color: var(--t3);
   font-size: 12px;
   line-height: 1.5;
+}
+.rule-count {
+  min-width: 28px;
+  padding: 2px 7px;
+  border: 1px solid var(--pri-line);
+  border-radius: var(--r-sm);
+  background: var(--pri-soft);
+  color: var(--pri-ink);
+  font: 600 12.5px/20px var(--mono);
+  cursor: pointer;
+}
+.rule-count:focus-visible,
+.impact-link:focus-visible {
+  outline: 2px solid var(--pri-line);
+  outline-offset: 2px;
+}
+.impact-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s4);
+  margin-bottom: var(--s4);
+  color: var(--t2);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.impact-link {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--pri-ink);
+}
+.impact-empty {
+  margin: 0;
+  padding: var(--s6);
+  border: 1px dashed var(--bd);
+  border-radius: var(--r-md);
+  color: var(--t3);
+  text-align: center;
+}
+.impact-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.impact-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s3);
+  padding: 12px;
+  border: 1px solid var(--bd-soft);
+  border-radius: var(--r-md);
+  background: var(--panel-soft);
+}
+.impact-item__main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.impact-source {
+  color: var(--t3);
+  font-size: 12.5px;
 }
 .option-row {
   display: flex;
