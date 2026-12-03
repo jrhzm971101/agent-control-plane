@@ -232,6 +232,8 @@ const saveMutation = useMutation({
     dialogOpen.value = false;
     void queryClient.invalidateQueries({ queryKey: queryKeys.permissionRules });
     void queryClient.invalidateQueries({ queryKey: queryKeys.permissionRule(saved.ruleKey) });
+    // Agent 的 PermissionContext 已由后端自动重载；同步失效列表、详情和权限预览缓存。
+    void queryClient.invalidateQueries({ queryKey: queryKeys.agents });
     notifySuccess(editingKey.value ? '权限规则已保存' : '权限规则已创建');
   },
   onError: (err) => {
@@ -244,6 +246,7 @@ const deleteMutation = useMutation({
   mutationFn: (ruleKey: string) => deletePermissionRule(ruleKey),
   onSuccess: () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.permissionRules });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.agents });
     notifySuccess('权限规则已删除');
   },
   onError: (err) => notifyFailure(err, '删除权限规则失败'),
