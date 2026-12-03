@@ -26,6 +26,14 @@ const harness = vi.hoisted(() => ({
   fail: null as null | ((cause: unknown) => void),
 }));
 
+const confirmHarness = vi.hoisted(() => ({
+  emit: null as null | ((frame: unknown) => void),
+  hold: null as null | (() => void),
+  fail: null as null | ((cause: unknown) => void),
+  decisions: null as null | Array<{ toolCallId: string; approved: boolean }>,
+  confirmationId: '',
+}));
+
 vi.mock('./api', () => ({
   streamChat: (
     _agentId: string,
@@ -38,6 +46,26 @@ vi.mock('./api', () => ({
     harness.emit = onFrame;
     harness.hold = resolve;
     harness.fail = reject;
+    signal?.addEventListener('abort', () => {
+      const aborted = new Error('aborted');
+      aborted.name = 'AbortError';
+      reject(aborted);
+    });
+  }),
+  streamConfirm: (
+    _agentId: string,
+    confirmationId: string,
+    _sessionId: string,
+    _userId: string,
+    decisions: Array<{ toolCallId: string; approved: boolean }>,
+    onFrame: (frame: unknown) => void,
+    signal?: AbortSignal,
+  ) => new Promise<void>((resolve, reject) => {
+    confirmHarness.emit = onFrame;
+    confirmHarness.hold = resolve;
+    confirmHarness.fail = reject;
+    confirmHarness.decisions = decisions;
+    confirmHarness.confirmationId = confirmationId;
     signal?.addEventListener('abort', () => {
       const aborted = new Error('aborted');
       aborted.name = 'AbortError';
@@ -204,6 +232,50 @@ describe('useChat 动作提示', () => {
 
     harness.hold?.();
     await pending;
+  });
+});
+
+describe('useChat 工具确认', () => {
+  it('确认帧暂停本轮，提交决定后用服务端 confirmationId 恢复且保留首次 runId', async () => {
+    const { chat, pending } = await startTurn(newAgent());
+    await feed(frame('run', {
+      sessionId: 'confirm-session', userId: 'console', runId: 'initial-run-id',
+    }));
+    await feed(frame('confirm', {
+      confirmationId: 'cfm-123',
+      replyId: 'reply-1',
+      expiresAtMs: Date.now() + 60_000,
+      tools: [{
+        toolCallId: 'call-1',
+        name: 'delete_pod',
+        input: { environment: 'prod' },
+        state: 'ASKING',
+      }],
+    }));
+    await feed(frame('done', { status: 'WAITING' }));
+
+    const turn = reply(chat);
+    expect(turn.status).toBe('awaiting');
+    expect(chat.pendingConfirmation.value?.confirmationId).toBe('cfm-123');
+    harness.hold?.();
+    await pending;
+
+    const confirmed = chat.confirm([{ toolCallId: 'call-1', approved: true }]);
+    await nextTick();
+    expect(confirmHarness.confirmationId).toBe('cfm-123');
+    expect(confirmHarness.decisions).toEqual([{ toolCallId: 'call-1', approved: true }]);
+
+    confirmHarness.emit?.(frame('run', {
+      sessionId: 'confirm-session', userId: 'console', runId: 'continuation-run-id',
+    }));
+    confirmHarness.emit?.(frame('delta', { text: '执行完成' }));
+    confirmHarness.emit?.(frame('done', { status: 'DONE' }));
+    confirmHarness.hold?.();
+    await confirmed;
+
+    expect(turn.runId).toBe('initial-run-id');
+    expect(turn.text).toBe('执行完成');
+    expect(turn.status).toBe('done');
   });
 });
 

@@ -10,12 +10,40 @@
  * 后端帧类型词表 —— 与 md-agent-platform 的 ChatStreamEvent 常量逐条对应。
  * 这里写死而不是用 string，是为了让 switch 分支漏一个时编译期就报出来。
  */
-export type ChatFrameType = 'run' | 'delta' | 'thinking' | 'tool' | 'done' | 'error';
+export type ChatFrameType =
+  | 'run'
+  | 'delta'
+  | 'thinking'
+  | 'tool'
+  | 'confirm'
+  | 'done'
+  | 'error';
 
 /** 一帧。data 里放什么由 type 决定，各分支见 features/chat/api.ts 的注释。 */
 export interface ChatFrame {
   type: ChatFrameType;
   data: Record<string, unknown>;
+}
+
+export interface PendingToolConfirmation {
+  toolCallId: string;
+  name: string;
+  input: Record<string, unknown>;
+  state: string | null;
+}
+
+export interface ChatConfirmation {
+  confirmationId: string;
+  replyId: string;
+  tools: PendingToolConfirmation[];
+  expiresAtMs: number;
+}
+
+export interface ToolConfirmationDecision {
+  toolCallId: string;
+  approved: boolean;
+  /** 允许时是否把“始终允许该工具”写入用户权限状态。 */
+  applyToolRule?: boolean;
 }
 
 /** 一轮对话里的一条消息。assistant 那条是「边收边长」的，所以带状态。 */
@@ -51,13 +79,17 @@ export interface ChatTurn {
    * 只挂在 assistant 那条上：run 是 agent 的一次执行，用户消息本身没有。
    */
   runId: string;
-  /** streaming = 还没收到 done 帧。 */
-  status: 'streaming' | 'done' | 'error';
+  /** streaming = 还没收到 done 帧；awaiting = 等待用户确认工具调用。 */
+  status: 'streaming' | 'awaiting' | 'done' | 'error';
   /** 失败摘要；status 不是 error 时为空串。 */
   error: string;
+  /** 当前待确认批次；确认提交或恢复后清空。 */
+  confirmation?: ChatConfirmation | null;
 }
 
-const FRAME_TYPES: readonly string[] = ['run', 'delta', 'thinking', 'tool', 'done', 'error'];
+const FRAME_TYPES: readonly string[] = [
+  'run', 'delta', 'thinking', 'tool', 'confirm', 'done', 'error',
+];
 
 /** 词表外的帧一律丢弃：前后端版本错位时，宁可少渲染一帧，也不要渲染出乱码。 */
 export function isChatFrameType(value: unknown): value is ChatFrameType {

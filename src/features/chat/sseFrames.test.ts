@@ -73,6 +73,22 @@ describe('decodeChatFrame', () => {
     expect(frame).toEqual({ type: 'delta', data: { text: '你好' } });
   });
 
+  it('解析 confirm 帧及其工具参数', () => {
+    const frame = decodeChatFrame({
+      event: 'confirm',
+      data: JSON.stringify({
+        type: 'confirm',
+        data: {
+          confirmationId: 'cfm-1',
+          tools: [{ toolCallId: 'call-1', name: 'delete_pod', input: { environment: 'prod' } }],
+        },
+      }),
+    });
+
+    expect(frame?.type).toBe('confirm');
+    expect(frame?.data.confirmationId).toBe('cfm-1');
+  });
+
   it('data 不是 JSON 时丢弃这一帧而不是抛错', () => {
     expect(decodeChatFrame({ event: '', data: '不是 JSON' })).toBeNull();
   });

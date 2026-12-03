@@ -10,10 +10,15 @@
  * docs/develop/2026-09-21_chat-page-and-sse.md 的缺口表）。
  */
 import { computed, reactive, watch } from 'vue';
-import { streamChat } from './api';
+import { streamChat, streamConfirm } from './api';
 import { loadConversation } from './history';
 import { CONSOLE_USER_ID } from './model';
-import type { ChatFrame, ChatTurn } from './model';
+import type {
+  ChatConfirmation,
+  ChatFrame,
+  ChatTurn,
+  ToolConfirmationDecision,
+} from './model';
 
 /** 一个 agent 的会话。 */
 interface Conversation {
@@ -105,6 +110,13 @@ export function useChat(agentId: () => string) {
   const error = computed(() => conversation.value.error);
   /** 最后一条消息 —— 页面靠它决定要不要跟着滚动到底。 */
   const lastTurn = computed<ChatTurn | undefined>(() => turns.value[turns.value.length - 1]);
+  const pendingConfirmation = computed<ChatConfirmation | null>(() => {
+    for (let i = turns.value.length - 1; i >= 0; i -= 1) {
+      const turn = turns.value[i];
+      if (turn.status === 'awaiting' && turn.confirmation) return turn.confirmation;
+    }
+    return null;
+  });
 
   /**
    * 把一帧落到指定会话的指定消息上。
@@ -116,7 +128,12 @@ export function useChat(agentId: () => string) {
    *
    * <p>字段缺失一律按「没有」处理，不抛错也不渲染 undefined。
    */
-  function applyFrame(target: Conversation, turn: ChatTurn, frame: ChatFrame): void {
+  function applyFrame(
+    target: Conversation,
+    turn: ChatTurn,
+    frame: ChatFrame,
+    preserveRunId = false,
+  ): void {
     switch (frame.type) {
       case 'run': {
         const incoming = text(frame.data.sessionId);
@@ -127,7 +144,7 @@ export function useChat(agentId: () => string) {
         // runId 记在「这一条回答」上而不是会话上：一次提问 = 一条 run，
         // 会话里有多少轮就有多少个 run。挂到会话上会让历史答案都指向最后一次执行。
         const runId = text(frame.data.runId);
-        if (runId) turn.runId = runId;
+        if (runId && (!preserveRunId || !turn.runId)) turn.runId = runId;
         break;
       }
       case 'delta':
@@ -156,15 +173,35 @@ export function useChat(agentId: () => string) {
         else if (!turn.text) turn.activity = `已完成 ${name}`;
         break;
       }
+      case 'confirm': {
+        const confirmation = parseConfirmation(frame.data);
+        if (!confirmation) {
+          turn.status = 'error';
+          turn.error = '后端返回了无效的工具确认请求';
+          break;
+        }
+        turn.confirmation = confirmation;
+        turn.status = 'awaiting';
+        turn.activity = '等待确认工具调用';
+        autoCollapseThinking(turn);
+        break;
+      }
       case 'done':
-        turn.status = frame.data.status === 'ERROR' ? 'error' : 'done';
-        turn.activity = '';
+        if (frame.data.status === 'WAITING') {
+          turn.status = 'awaiting';
+          turn.activity = '等待确认工具调用';
+        } else {
+          turn.status = frame.data.status === 'ERROR' ? 'error' : 'done';
+          turn.activity = '';
+          turn.confirmation = null;
+        }
         autoCollapseThinking(turn);
         break;
       case 'error':
         turn.status = 'error';
         turn.error = text(frame.data.message);
         turn.activity = '';
+        turn.confirmation = null;
         autoCollapseThinking(turn);
         break;
     }
@@ -190,7 +227,8 @@ export function useChat(agentId: () => string) {
     const target = store[agent];
     // 上一条还没答完、或历史还没读完，都不发：那种情况下"我这个问题属于哪个会话"
     // 本身就是不确定的（会话键可能正被 openSession 改掉）。
-    if (target.sending || target.loadingHistory) return;
+    if (target.sending || target.loadingHistory
+        || target.turns.some((turn) => turn.status === 'awaiting')) return;
 
     target.error = '';
     target.turns.push({
@@ -230,6 +268,61 @@ export function useChat(agentId: () => string) {
     } finally {
       target.sending = false;
       // 只有句柄还是自己时才删：期间可能已经被同一 agent 的下一次请求替换过
+      if (controllers.get(agent) === controller) controllers.delete(agent);
+      reply.activity = '';
+    }
+  }
+
+  /**
+   * 提交当前工具确认决定并恢复执行。
+   *
+   * <p>确认期间继续复用同一条 assistant turn；恢复流的新 run 帧不覆盖首次 runId，
+   * 页面的“执行链路”入口仍指向最初的用户请求。
+   */
+  async function confirm(decisions: ToolConfirmationDecision[]): Promise<void> {
+    const agent = agentId();
+    if (!agent || !decisions.length) return;
+    ensure(agent);
+    const target = store[agent];
+    if (target.sending || target.loadingHistory) return;
+
+    let reply: ChatTurn | undefined;
+    for (let i = target.turns.length - 1; i >= 0; i -= 1) {
+      if (target.turns[i].status === 'awaiting' && target.turns[i].confirmation) {
+        reply = target.turns[i];
+        break;
+      }
+    }
+    if (!reply?.confirmation) return;
+    const confirmation = reply.confirmation;
+    target.error = '';
+    target.sending = true;
+    reply.status = 'streaming';
+    reply.activity = '正在恢复已确认的工具调用…';
+    reply.confirmation = null;
+
+    const controller = new AbortController();
+    controllers.set(agent, controller);
+    try {
+      await streamConfirm(
+        agent,
+        confirmation.confirmationId,
+        target.sessionId,
+        target.userId,
+        decisions,
+        (frame) => applyFrame(target, reply!, frame, true),
+        controller.signal,
+      );
+      if (reply.status === 'streaming') reply.status = 'done';
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === 'AbortError') {
+        reply.status = 'done';
+      } else {
+        reply.status = 'error';
+        reply.error = describe(cause);
+      }
+    } finally {
+      target.sending = false;
       if (controllers.get(agent) === controller) controllers.delete(agent);
       reply.activity = '';
     }
@@ -310,8 +403,33 @@ export function useChat(agentId: () => string) {
 
   return {
     turns, sessionId, userId, sending, loadingHistory, error, lastTurn,
-    send, stop, reset, openSession,
+    pendingConfirmation,
+    send, confirm, stop, reset, openSession,
   };
+}
+
+function parseConfirmation(data: Record<string, unknown>): ChatConfirmation | null {
+  const confirmationId = text(data.confirmationId);
+  const replyId = text(data.replyId);
+  const expiresAtMs = typeof data.expiresAtMs === 'number' ? data.expiresAtMs : 0;
+  if (!confirmationId || !Array.isArray(data.tools)) return null;
+  const tools = data.tools.flatMap((item) => {
+    if (typeof item !== 'object' || item === null) return [];
+    const tool = item as Record<string, unknown>;
+    const toolCallId = text(tool.toolCallId);
+    const name = text(tool.name);
+    if (!toolCallId || !name) return [];
+    return [{
+      toolCallId,
+      name,
+      input: typeof tool.input === 'object' && tool.input !== null
+        ? tool.input as Record<string, unknown>
+        : {},
+      state: typeof tool.state === 'string' ? tool.state : null,
+    }];
+  });
+  if (!tools.length) return null;
+  return { confirmationId, replyId, tools, expiresAtMs };
 }
 
 function nextId(prefix: string): string {

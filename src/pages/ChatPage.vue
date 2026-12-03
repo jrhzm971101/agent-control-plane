@@ -19,9 +19,10 @@ import { useRoute, useRouter } from 'vue-router';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { Check, CopyDocument } from '@element-plus/icons-vue';
 import { queryKeys } from '@/lib/queryKeys';
+import { formatDateTime } from '@/lib/format';
 import { fetchChatAgents } from '@/features/chat/api';
 import { useChat } from '@/features/chat/useChat';
-import type { ChatTurn } from '@/features/chat/model';
+import type { ChatTurn, ToolConfirmationDecision } from '@/features/chat/model';
 import ChatComposer from '@/components/ChatComposer.vue';
 import ChatMarkdown from '@/components/ChatMarkdown.vue';
 import ChatSessionList from '@/components/ChatSessionList.vue';
@@ -46,7 +47,8 @@ const agentId = computed(() => {
 
 const {
   turns, sessionId, userId, sending, loadingHistory, error: chatError, lastTurn,
-  send, stop, reset, openSession,
+  pendingConfirmation,
+  send, confirm, stop, reset, openSession,
 } = useChat(() => agentId.value);
 
 const draft = ref('');
@@ -66,8 +68,46 @@ const agentList = computed(() => agents.value ?? []);
 const hasThread = computed(() => turns.value.length > 0 || Boolean(sessionId.value));
 
 const canSend = computed(() =>
-  Boolean(draft.value.trim()) && !sending.value && !loadingHistory.value && Boolean(agentId.value),
+  Boolean(draft.value.trim())
+    && !sending.value
+    && !loadingHistory.value
+    && !pendingConfirmation.value
+    && Boolean(agentId.value),
 );
+
+type ConfirmationChoice = 'allow' | 'allow_tool' | 'deny';
+const confirmationChoices = ref<Record<string, ConfirmationChoice | undefined>>({});
+
+const confirmationAllDecided = computed(() =>
+  Boolean(pendingConfirmation.value)
+    && pendingConfirmation.value!.tools.every(
+      (tool) => typeof confirmationChoices.value[tool.toolCallId] === 'string',
+    ),
+);
+
+function decideAll(choice: ConfirmationChoice): void {
+  const confirmation = pendingConfirmation.value;
+  if (!confirmation) return;
+  confirmationChoices.value = Object.fromEntries(
+    confirmation.tools.map((tool) => [tool.toolCallId, choice]),
+  );
+}
+
+async function submitConfirmation(): Promise<void> {
+  const confirmation = pendingConfirmation.value;
+  if (!confirmation || !confirmationAllDecided.value) return;
+  const decisions: ToolConfirmationDecision[] = confirmation.tools.map((tool) => ({
+    toolCallId: tool.toolCallId,
+    approved: confirmationChoices.value[tool.toolCallId] !== 'deny',
+    applyToolRule: confirmationChoices.value[tool.toolCallId] === 'allow_tool',
+  }));
+  await confirm(decisions);
+}
+
+async function denyAllAndSubmit(): Promise<void> {
+  decideAll('deny');
+  await submitConfirmation();
+}
 
 /*
  * 进了一个会话、但里面一条消息也没有。
@@ -147,6 +187,18 @@ function onStreamScroll(): void {
   if (!el) return;
   stickToBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_THRESHOLD;
 }
+
+watch(pendingConfirmation, (value) => {
+  if (!value) {
+    confirmationChoices.value = {};
+    return;
+  }
+  confirmationChoices.value = Object.fromEntries(
+    value.tools.map((tool) => [tool.toolCallId, undefined]),
+  );
+  stickToBottom.value = true;
+  void nextTick(followBottom);
+});
 
 /** 用户主动发送时调用：意图明确，直接恢复跟随并贴底。 */
 function followBottom(): void {
@@ -324,6 +376,7 @@ function toggleThinking(turn: ChatTurn): void {
  */
 function idleHint(turn: ChatTurn): string {
   if (turn.activity) return turn.activity;
+  if (turn.status === 'awaiting') return '等待工具调用确认';
   if (turn.status === 'streaming' && !turn.text && !turn.thinking) return '思考中…';
   return '';
 }
@@ -379,7 +432,10 @@ function idleHint(turn: ChatTurn): string {
           -->
           <span v-if="userId" class="bar__meta">{{ userId }}</span>
           <span v-if="sessionId" class="bar__meta">{{ sessionId }}</span>
-          <el-button :disabled="!hasThread || sending" @click="newConversation">新对话</el-button>
+          <el-button
+            :disabled="!hasThread || sending || Boolean(pendingConfirmation)"
+            @click="newConversation"
+          >新对话</el-button>
         </div>
       </header>
 
@@ -517,6 +573,82 @@ function idleHint(turn: ChatTurn): string {
       </template>
       </div>
     </div>
+
+    <el-dialog
+      :model-value="Boolean(pendingConfirmation)"
+      title="工具调用需要确认"
+      width="min(720px, calc(100vw - 32px))"
+      :show-close="false"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      align-center
+    >
+      <template v-if="pendingConfirmation">
+        <p class="confirm-intro">
+          Agent 请求执行以下工具。请逐项选择“允许”或“拒绝”，参数由服务端保存，页面修改不会生效。
+        </p>
+        <div class="confirm-meta">
+          <span class="mono">{{ pendingConfirmation.confirmationId }}</span>
+          <span>有效期至 {{ formatDateTime(pendingConfirmation.expiresAtMs) }}</span>
+        </div>
+        <div class="confirm-tools">
+          <section
+            v-for="tool in pendingConfirmation.tools"
+            :key="tool.toolCallId"
+            class="confirm-tool"
+          >
+            <header class="confirm-tool__hd">
+              <div>
+                <b class="mono">{{ tool.name }}</b>
+                <span class="hint mono">{{ tool.toolCallId }}</span>
+              </div>
+              <div class="confirm-choice" role="group" :aria-label="`${tool.name} 的执行决定`">
+                <button
+                  type="button"
+                  :class="{ on: confirmationChoices[tool.toolCallId] === 'allow' }"
+                  :aria-pressed="confirmationChoices[tool.toolCallId] === 'allow'"
+                  @click="confirmationChoices[tool.toolCallId] = 'allow'"
+                >仅本次</button>
+                <button
+                  type="button"
+                  :class="{ on: confirmationChoices[tool.toolCallId] === 'allow_tool' }"
+                  :aria-pressed="confirmationChoices[tool.toolCallId] === 'allow_tool'"
+                  @click="confirmationChoices[tool.toolCallId] = 'allow_tool'"
+                >始终允许</button>
+                <button
+                  type="button"
+                  class="danger"
+                  :class="{ on: confirmationChoices[tool.toolCallId] === 'deny' }"
+                  :aria-pressed="confirmationChoices[tool.toolCallId] === 'deny'"
+                  @click="confirmationChoices[tool.toolCallId] = 'deny'"
+                >拒绝</button>
+              </div>
+            </header>
+            <pre class="confirm-input">{{ JSON.stringify(tool.input, null, 2) }}</pre>
+          </section>
+        </div>
+        <div class="confirm-bulk">
+          <el-button @click="decideAll('deny')">全部拒绝</el-button>
+          <el-button @click="decideAll('allow')">全部允许本次</el-button>
+        </div>
+        <p v-if="!confirmationAllDecided" class="confirm-hint" role="status">
+          每个工具都需要选择后才能继续。
+        </p>
+      </template>
+      <template #footer>
+        <el-button :disabled="sending" @click="denyAllAndSubmit">
+          拒绝并继续
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="sending"
+          :disabled="!confirmationAllDecided"
+          @click="submitConfirmation"
+        >
+          提交决定
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -603,6 +735,105 @@ function idleHint(turn: ChatTurn): string {
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------- 工具确认 ---------- */
+.confirm-intro {
+  margin: 0 0 var(--s3);
+  color: var(--t2);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.confirm-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin-bottom: var(--s3);
+  color: var(--t3);
+  font-size: 12px;
+}
+.confirm-tools {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  max-height: min(52vh, 520px);
+  overflow-y: auto;
+}
+.confirm-tool {
+  padding: 12px;
+  border: 1px solid var(--bd);
+  border-radius: var(--r-md);
+  background: var(--panel-soft);
+}
+.confirm-tool__hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.confirm-tool__hd > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.confirm-choice {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 2px;
+  border: 1px solid var(--bd);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+.confirm-choice button {
+  min-width: 58px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: calc(var(--r-sm) - 1px);
+  background: transparent;
+  color: var(--t2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.confirm-choice button.on {
+  background: var(--pri-soft);
+  color: var(--pri-ink);
+  font-weight: 600;
+}
+.confirm-choice button.danger.on {
+  background: var(--red-bg);
+  color: var(--red);
+}
+.confirm-choice button:focus-visible {
+  outline: 2px solid var(--pri-line);
+  outline-offset: 1px;
+}
+.confirm-input {
+  max-height: 220px;
+  margin: var(--s3) 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--bd-soft);
+  border-radius: var(--r-sm);
+  background: var(--panel-sunken);
+  color: var(--t1);
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.confirm-bulk {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.confirm-hint {
+  margin: var(--s2) 0 0;
+  color: var(--t3);
+  font-size: 12.5px;
+  text-align: right;
 }
 /*
  * 下拉项：左边 agent 名，右边类型小字。

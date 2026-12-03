@@ -11,7 +11,11 @@
  * 就是这件事，它是个纯函数，单测在 sseFrames.test.ts。
  */
 import { apiJson, apiResponse, buildUrl } from '@/lib/apiClient';
-import { isChatFrameType, type ChatFrame } from './model';
+import {
+  isChatFrameType,
+  type ChatFrame,
+  type ToolConfirmationDecision,
+} from './model';
 
 /** 切出来但还没解析的原始帧。 */
 export interface RawSseFrame {
@@ -96,16 +100,50 @@ export async function streamChat(
   onFrame: (frame: ChatFrame) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await apiResponse(buildUrl(`/api/agents/${encodeURIComponent(agentId)}/chat`), {
-    method: 'POST',
-    // sessionId 为空时整个字段省略，交给后端现生成并在 run 帧里回执；
-    // userId 同理：省略时后端用它自己的默认用户，实际生效的值仍会写在 run 帧回执里。
-    // 用条件展开而不是先建对象再逐个赋值：字段只有两三个时这样读起来更像"请求体长什么样"。
-    body: JSON.stringify({
+  return streamSse(
+    `/api/agents/${encodeURIComponent(agentId)}/chat`,
+    {
       message,
       ...(sessionId ? { sessionId } : {}),
       ...(userId ? { userId } : {}),
-    }),
+    },
+    onFrame,
+    signal,
+  );
+}
+
+/** 提交当前用户的一批工具确认决定，并继续接收同一轮后续 SSE。 */
+export async function streamConfirm(
+  agentId: string,
+  confirmationId: string,
+  sessionId: string,
+  userId: string,
+  decisions: ToolConfirmationDecision[],
+  onFrame: (frame: ChatFrame) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  return streamSse(
+    `/api/agents/${encodeURIComponent(agentId)}/confirm`,
+    {
+      confirmationId,
+      sessionId,
+      userId,
+      decisions,
+    },
+    onFrame,
+    signal,
+  );
+}
+
+async function streamSse(
+  path: string,
+  body: Record<string, unknown>,
+  onFrame: (frame: ChatFrame) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await apiResponse(buildUrl(path), {
+    method: 'POST',
+    body: JSON.stringify(body),
     headers: { Accept: 'text/event-stream' },
     signal,
   });
