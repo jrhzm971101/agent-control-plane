@@ -223,6 +223,8 @@ function buildBundle(): AgentDefinitionBundle {
       maxIters: form.value.maxIters,
       maxRetries: null,
       maxContextTokens: null,
+      contextPolicyMode: 'DEFAULT',
+      auxiliaryModelRef: null,
       checkRunning: null,
       stopOnReject: null,
       enableMetaTool: null,

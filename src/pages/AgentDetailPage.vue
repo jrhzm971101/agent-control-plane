@@ -118,7 +118,10 @@ function toDraft(value: AgentDefinitionBundle): AgentDefinitionBundle {
   const copy = editableCopy(value);
   if (copy.runtime) {
     copy.runtime.stateStore = normalizeStateStore(copy.runtime.stateStore);
+    // 旧版本快照可能没有这次新增的列；按数据库默认值显示，避免保存前出现空下拉。
+    copy.runtime.contextPolicyMode ??= 'DEFAULT';
   }
+  if (copy.memory) copy.memory.memoryFlushMode ??= 'THROTTLED';
   copy.toolGroupKeys ??= [];
   return copy;
 }
@@ -927,7 +930,36 @@ async function confirmRollback(version: number) {
                   <el-input-number v-model="rt.maxRetries" :min="0" style="width: 100%" />
                 </el-form-item>
               </div>
-              <el-form-item label="最大上下文 token（HARNESS 用）">
+              <div class="f2">
+                <el-form-item label="上下文保护模式">
+                  <el-select v-model="rt.contextPolicyMode" style="width: 100%">
+                    <el-option label="关闭（OFF）" value="OFF" />
+                    <el-option label="平台默认（DEFAULT）" value="DEFAULT" />
+                    <el-option label="自定义（CUSTOM）" value="CUSTOM" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="辅助模型（压缩 / 记忆）">
+                  <el-select
+                    v-model="rt.auxiliaryModelRef"
+                    filterable
+                    clearable
+                    placeholder="未设置，沿用功能模型或主模型"
+                    style="width: 100%"
+                  >
+                    <el-option
+                      v-for="item in modelOptionsFor(rt.auxiliaryModelRef)"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                      :disabled="item.disabled"
+                    >
+                      <span>{{ item.label }}</span>
+                      <span class="hint mono" style="float: right">{{ item.note }}</span>
+                    </el-option>
+                  </el-select>
+                </el-form-item>
+              </div>
+              <el-form-item label="最大上下文 token（REACT / HARNESS）">
                 <el-input-number v-model="rt.maxContextTokens" :min="0" :step="1000" style="width: 100%" />
               </el-form-item>
             </el-form>
@@ -1233,6 +1265,23 @@ async function confirmRollback(version: number) {
                 </el-form-item>
                 <el-form-item label="日文件保留天数">
                   <el-input-number v-model="mm.dailyFileRetentionDays" :min="0" style="width: 100%" />
+                </el-form-item>
+              </div>
+              <div class="f2">
+                <el-form-item label="记忆沉淀模式（简化配置）">
+                  <el-select v-model="mm.memoryFlushMode" clearable placeholder="未设置" style="width: 100%">
+                    <el-option label="每次调用（ALWAYS）" value="ALWAYS" />
+                    <el-option label="节流（THROTTLED）" value="THROTTLED" />
+                    <el-option label="仅压缩前（COMPACTION_ONLY）" value="COMPACTION_ONLY" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="节流间隔（毫秒，空=10 分钟）">
+                  <el-input-number
+                    v-model="mm.memoryFlushIntervalMs"
+                    :min="0"
+                    :step="60000"
+                    style="width: 100%"
+                  />
                 </el-form-item>
               </div>
               <el-form-item label="会话保留天数">

@@ -367,8 +367,12 @@ export interface AgentRuntimeEntity {
   reasoningEffort: string | null;
   maxIters: number | null;
   maxRetries: number | null;
-  /** HARNESS 最大上下文 token；null 表示框架默认。 */
+  /** REACT / HARNESS 最大上下文 token；null 表示按模型窗口或平台默认计算。 */
   maxContextTokens: number | null;
+  /** 上下文保护策略：OFF | DEFAULT | CUSTOM。 */
+  contextPolicyMode: 'OFF' | 'DEFAULT' | 'CUSTOM';
+  /** 压缩、记忆归并等辅助 LLM 的统一模型；空则回落到功能自身配置或主模型。 */
+  auxiliaryModelRef: string | null;
   checkRunning: TriState;
   stopOnReject: TriState;
   enableMetaTool: TriState;
@@ -443,6 +447,10 @@ export interface AgentMemoryEntity {
   dailyFileRetentionDays: number | null;
   sessionRetentionDays: number | null;
   flushTrigger: Record<string, unknown> | null;
+  /** 简化记忆策略：ALWAYS | THROTTLED | COMPACTION_ONLY；显式 flushTrigger 优先。 */
+  memoryFlushMode: 'ALWAYS' | 'THROTTLED' | 'COMPACTION_ONLY' | null;
+  /** THROTTLED 间隔；空则后端默认 10 分钟。 */
+  memoryFlushIntervalMs: number | null;
   /** 注意：非三态，not null default 0。 */
   evictDisabled: boolean | null;
   evictMaxResultChars: number | null;
