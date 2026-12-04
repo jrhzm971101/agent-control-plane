@@ -74,6 +74,7 @@ const canSend = computed(() =>
     && !pendingConfirmation.value
     && Boolean(agentId.value),
 );
+const stopping = computed(() => lastTurn.value?.status === 'stopping');
 
 type ConfirmationChoice = 'allow' | 'allow_tool' | 'deny';
 const confirmationChoices = ref<Record<string, ConfirmationChoice | undefined>>({});
@@ -377,6 +378,7 @@ function toggleThinking(turn: ChatTurn): void {
 function idleHint(turn: ChatTurn): string {
   if (turn.activity) return turn.activity;
   if (turn.status === 'awaiting') return '等待工具调用确认';
+  if (turn.status === 'stopping') return '正在停止…';
   if (turn.status === 'streaming' && !turn.text && !turn.thinking) return '思考中…';
   return '';
 }
@@ -451,6 +453,7 @@ function idleHint(turn: ChatTurn): string {
             v-model="draft"
             size="lg"
             :sending="sending"
+            :stopping="stopping"
             :sendable="canSend"
             @submit="submit"
             @stop="stop"
@@ -524,6 +527,7 @@ function idleHint(turn: ChatTurn): string {
                   <span class="bub__dot" />{{ idleHint(turn) }}
                 </p>
                 <p v-if="turn.status === 'error'" class="bub__err">{{ turn.error || '调用失败' }}</p>
+                <p v-if="turn.status === 'cancelled'" class="bub__cancelled">已停止生成</p>
                 <!--
                   链路入口：拿到 runId 才出现（见 features/chat/model.ts 的 ChatTurn.runId）。
                   只挂 agent 的回答上 —— run 是 agent 的一次执行，用户消息没有自己的 run。
@@ -563,6 +567,7 @@ function idleHint(turn: ChatTurn): string {
             <ChatComposer
               v-model="draft"
               :sending="sending"
+              :stopping="stopping"
               :sendable="canSend"
               @submit="submit"
               @stop="stop"
@@ -1286,6 +1291,11 @@ function idleHint(turn: ChatTurn): string {
   color: var(--red);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+.bub__cancelled {
+  margin: 6px 0 0;
+  color: var(--t3);
+  font-size: 13px;
 }
 
 /* 链路入口：等宽小字 + 虚线下划线，读起来像"坐标"而不是"操作按钮" */

@@ -135,6 +135,47 @@ export async function streamConfirm(
   );
 }
 
+export interface RunExecutionView {
+  runId: string;
+  agentId: string;
+  userId: string;
+  sessionId: string;
+  status: 'RUNNING' | 'WAITING_APPROVAL' | 'CANCEL_REQUESTED'
+    | 'CANCELLED' | 'FAILED' | 'ORPHANED' | 'DONE';
+  statusReason: string | null;
+  ownerInstance: string;
+  cancelRequestedAtMs: number | null;
+  leaseExpiresAtMs: number | null;
+  terminal: boolean;
+  cancellable: boolean;
+}
+
+/** 请求服务端停止指定 run；返回持久化后的执行状态。 */
+export async function cancelChatRun(
+  agentId: string,
+  runId: string,
+  userId: string,
+  reason = '用户点击停止',
+): Promise<RunExecutionView> {
+  return apiJson<RunExecutionView>(
+    `/api/agents/${encodeURIComponent(agentId)}/runs/${encodeURIComponent(runId)}/cancel`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ userId, reason }),
+    },
+  );
+}
+
+/** 查询一次 run 的当前执行状态，供页面刷新或补偿轮询使用。 */
+export async function fetchRunExecution(
+  agentId: string,
+  runId: string,
+): Promise<RunExecutionView> {
+  return apiJson<RunExecutionView>(
+    `/api/agents/${encodeURIComponent(agentId)}/runs/${encodeURIComponent(runId)}`,
+  );
+}
+
 async function streamSse(
   path: string,
   body: Record<string, unknown>,

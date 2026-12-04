@@ -79,8 +79,11 @@ export interface ChatTurn {
    * 只挂在 assistant 那条上：run 是 agent 的一次执行，用户消息本身没有。
    */
   runId: string;
-  /** streaming = 还没收到 done 帧；awaiting = 等待用户确认工具调用。 */
-  status: 'streaming' | 'awaiting' | 'done' | 'error';
+  /**
+   * streaming = 正在执行；stopping = 已提交取消、等待执行方退出；
+   * awaiting = 等待工具确认；cancelled = 执行方已确认停止。
+   */
+  status: 'streaming' | 'stopping' | 'awaiting' | 'cancelled' | 'done' | 'error';
   /** 失败摘要；status 不是 error 时为空串。 */
   error: string;
   /** 当前待确认批次；确认提交或恢复后清空。 */

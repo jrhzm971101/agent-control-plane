@@ -34,6 +34,11 @@ const confirmHarness = vi.hoisted(() => ({
   confirmationId: '',
 }));
 
+const cancelHarness = vi.hoisted(() => ({
+  calls: [] as Array<[string, string, string]>,
+  status: 'CANCEL_REQUESTED',
+}));
+
 vi.mock('./api', () => ({
   streamChat: (
     _agentId: string,
@@ -72,6 +77,22 @@ vi.mock('./api', () => ({
       reject(aborted);
     });
   }),
+  cancelChatRun: (agentId: string, runId: string, userId: string) => {
+    cancelHarness.calls.push([agentId, runId, userId]);
+    return Promise.resolve({
+      runId,
+      agentId,
+      userId,
+      sessionId: 's',
+      status: cancelHarness.status,
+      statusReason: null,
+      ownerInstance: 'owner',
+      cancelRequestedAtMs: Date.now(),
+      leaseExpiresAtMs: null,
+      terminal: cancelHarness.status === 'CANCELLED',
+      cancellable: cancelHarness.status === 'RUNNING' || cancelHarness.status === 'WAITING_APPROVAL',
+    });
+  },
 }));
 
 /*
@@ -312,16 +333,29 @@ describe('useChat 错误文案', () => {
 });
 
 describe('useChat 停止', () => {
-  it('用户按停止不算失败：已有内容保留，状态归 done', async () => {
-    const { chat, pending } = await startTurn(newAgent());
+  it('停止先提交持久化取消，SSE 以 CANCELLED 收口后显示已停止', async () => {
+    cancelHarness.calls.length = 0;
+    cancelHarness.status = 'CANCEL_REQUESTED';
+    const agent = newAgent();
+    const { chat, pending } = await startTurn(agent);
+    await feed(frame('run', {
+      sessionId: 'stop-session', userId: 'console', runId: 'stop-run-1',
+    }));
     await feed(frame('delta', { text: '半截回答' }));
 
-    chat.stop();
+    await chat.stop();
+
+    expect(cancelHarness.calls).toEqual([[agent, 'stop-run-1', 'console']]);
+    expect(reply(chat).status).toBe('stopping');
+    expect(reply(chat).activity).toBe('正在停止…');
+
+    await feed(frame('done', { status: 'CANCELLED' }));
+    harness.hold?.();
     await pending;
 
     const turn = reply(chat);
     expect(turn.text).toBe('半截回答');
-    expect(turn.status).toBe('done');
+    expect(turn.status).toBe('cancelled');
     expect(turn.error).toBe('');
     expect(chat.sending.value).toBe(false);
   });

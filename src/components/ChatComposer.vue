@@ -13,12 +13,14 @@ const props = withDefaults(
     modelValue: string;
     /** 正在等回答：输入框与按钮一起锁住。 */
     sending: boolean;
+    /** 已提交停止请求，等待后端确认。 */
+    stopping?: boolean;
     /** 现在能不能发（有内容 + 选了 agent + 没在等）。 */
     sendable: boolean;
     /** lg = 首屏那个大的；sm = 对话中贴底那个。 */
     size?: 'lg' | 'sm';
   }>(),
-  { size: 'sm' },
+  { size: 'sm', stopping: false },
 );
 
 const emit = defineEmits<{
@@ -53,7 +55,9 @@ function onKeydown(event: KeyboardEvent): void {
     />
     <div class="cp__row">
       <div class="cp__btns">
-        <el-button v-if="sending" @click="emit('stop')">停止</el-button>
+        <el-button v-if="sending" :disabled="stopping" @click="emit('stop')">
+          {{ stopping ? '正在停止…' : '停止' }}
+        </el-button>
         <el-button type="primary" :disabled="!sendable" @click="emit('submit')">发送</el-button>
       </div>
     </div>
