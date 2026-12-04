@@ -2047,6 +2047,57 @@ describe('今天改过的那几处仍在正确位置', () => {
     try {
       expect(wrapper.text()).not.toContain('技能策略（REACT 专有）');
       expect(wrapper.text()).not.toContain('冲突策略（REACT 专有）');
+      expect(wrapper.text()).not.toContain('关闭（OFF）');
+      expect(wrapper.text()).not.toContain('结构化配置');
+      expect(wrapper.text()).not.toContain('reasoning-effort');
+      expect(wrapper.text()).not.toContain('长期记忆模式');
+      expect(wrapper.text()).not.toContain('RAG 模式');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('HARNESS 上下文配置使用表单入口而不是原始 JSON', async () => {
+    const wrapper = await mountRoute('/harness/smoke_harness?tab=memory');
+    try {
+      expect(wrapper.text()).toContain('高级上下文规则');
+      expect(wrapper.text()).not.toContain('truncateArgs');
+      expect(wrapper.text()).not.toContain('prune，JSON');
+      expect(wrapper.text()).not.toContain('flush-trigger，JSON');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('高级上下文按钮打开结构化表单', async () => {
+    const wrapper = await mountRoute('/harness/smoke_harness?tab=memory');
+    try {
+      await clickButton(wrapper, '高级上下文规则');
+      expect(document.body.textContent).toContain('参数与结果裁剪');
+      expect(document.body.textContent).toContain('历史消息 Prune');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('HARNESS 工作区不再暴露未接线或无表单的 JSON 字段', async () => {
+    const wrapper = await mountRoute('/harness/smoke_harness?tab=workspace');
+    try {
+      expect(wrapper.text()).toContain('技能管理高级配置');
+      expect(wrapper.text()).not.toContain('skill-manage-config（JSON）');
+      expect(wrapper.text()).not.toContain('filesystem（JSON）');
+      expect(wrapper.text()).not.toContain('项目级技能目录');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('技能管理高级配置按钮打开结构化表单', async () => {
+    const wrapper = await mountRoute('/harness/smoke_harness?tab=workspace');
+    try {
+      await clickButton(wrapper, '技能管理高级配置');
+      expect(document.body.textContent).toContain('自动晋升草稿');
+      expect(document.body.textContent).toContain('安全扫描');
     } finally {
       wrapper.unmount();
     }

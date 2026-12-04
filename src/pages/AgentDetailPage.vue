@@ -79,7 +79,8 @@ import EmptyState from '@/components/ui/EmptyState.vue';
 import AppBadge from '@/components/ui/AppBadge.vue';
 import AppNote from '@/components/ui/AppNote.vue';
 import TriStateSelect from '@/components/ui/TriStateSelect.vue';
-import JsonField from '@/components/ui/JsonField.vue';
+import HarnessContextAdvancedDialog from '@/components/controlplane/HarnessContextAdvancedDialog.vue';
+import HarnessSkillManageDialog from '@/components/controlplane/HarnessSkillManageDialog.vue';
 import VersionsPanel from '@/components/controlplane/VersionsPanel.vue';
 
 const props = defineProps<{ agentId: string }>();
@@ -121,6 +122,9 @@ function toDraft(value: AgentDefinitionBundle): AgentDefinitionBundle {
     copy.runtime.stateStore = normalizeStateStore(copy.runtime.stateStore);
     // 旧版本快照可能没有这次新增的列；按数据库默认值显示，避免保存前出现空下拉。
     copy.runtime.contextPolicyMode ??= 'DEFAULT';
+    if (copy.agent.agentType === 'HARNESS' && copy.runtime.contextPolicyMode === 'OFF') {
+      copy.runtime.contextPolicyMode = 'DEFAULT';
+    }
   }
   if (copy.memory) copy.memory.memoryFlushMode ??= 'THROTTLED';
   copy.toolGroupKeys ??= [];
@@ -393,13 +397,10 @@ const runtimeToggles: Array<{ key: TriStateKey<AgentRuntimeEntity>; label: strin
   { key: 'enableMetaTool', label: 'enable-meta-tool' },
   { key: 'enableTaskList', label: 'enable-task-list' },
   { key: 'enablePendingToolRecovery', label: 'enable-pending-tool-recovery' },
-  { key: 'longTermMemoryAsync', label: 'long-term-memory-async' },
 ];
 
 const compactionToggles: Array<{ key: TriStateKey<AgentMemoryEntity>; label: string }> = [
   { key: 'flushBeforeCompact', label: 'flush-before-compact' },
-  { key: 'offloadBeforeCompact', label: 'offload-before-compact' },
-  { key: 'evictDisabled', label: 'evict-disabled' },
 ];
 
 /** 13 个能力裁剪开关。它们全部属于 harness 链，REACT 上配了不生效（校验会拒）。 */
@@ -421,7 +422,6 @@ const workspaceToggles: Array<{ key: TriStateKey<AgentWorkspaceEntity>; label: s
   { key: 'disableSubagents', label: 'disable-subagents' },
   { key: 'disableDynamicSubagents', label: 'disable-dynamic-subagents' },
   { key: 'disableDynamicSkills', label: 'disable-dynamic-skills' },
-  { key: 'disableDefaultWorkspaceSkills', label: 'disable-default-workspace-skills' },
   { key: 'disableToolsConfig', label: 'disable-tools-config' },
   // 强制子 agent 同步执行：编排型 agent 常常"必须等子 agent 结果回来才能继续"，
   // 而框架默认让模型自己填 timeout_seconds（还可能同步超时后自动转后台），不可控。
@@ -440,15 +440,8 @@ const reactOnlySkillToggles: Array<{ key: TriStateKey<AgentRuntimeEntity>; label
   { key: 'skillCodeExecutionEnabled', label: 'skill-code-execution-enabled' },
 ];
 
-const JSON_FIELDS: Array<{ key: string; label: string; hint: string }> = [
-  { key: 'generateOptions', label: 'generate-options', hint: 'GenerateOptions' },
-  { key: 'modelExecutionConfig', label: 'model-execution-config', hint: 'ModelExecutionConfig' },
-  { key: 'toolExecutionConfig', label: 'tool-execution-config', hint: 'ToolExecutionConfig' },
-  { key: 'retrieveConfig', label: 'retrieve-config', hint: 'RetrieveConfig' },
-  { key: 'permission', label: 'permission', hint: 'PermissionContextState' },
-];
 /**
- * 三态开关与 JSON 列的通用存取。
+ * 三态开关的通用存取。
  *
  * 清单本身用 TriStateKey 做了编译期收窄（见上），但存取这里刻意用 string 索引：
  * 模板里对一个"联合键"赋值时 TS 会把写入类型收成 never，为了绕开它写一堆断言
@@ -465,25 +458,40 @@ function setToggle(host: object | null | undefined, key: string, value: TriState
 }
 
 
-function jsonValue(host: object | null | undefined, key: string): Record<string, unknown> | null {
-  const value = (host as Record<string, unknown> | null | undefined)?.[key];
-  return (value as Record<string, unknown> | null) ?? null;
+const advancedContextOpen = ref(false);
+const skillManageOpen = ref(false);
+
+const contextAdvancedCount = computed(() => {
+  if (!mm.value) return 0;
+  return [mm.value.truncateArgs, mm.value.prune].filter(
+    (value) => value && Object.keys(value).length > 0,
+  ).length;
+});
+
+const skillManageCount = computed(() => {
+  const value = ws.value?.skillManageConfig;
+  return value ? Object.keys(value).length : 0;
+});
+
+function applyContextAdvanced(value: {
+  truncateArgs: Record<string, unknown> | null;
+  prune: Record<string, unknown> | null;
+}) {
+  if (!mm.value) return;
+  mm.value.truncateArgs = value.truncateArgs;
+  mm.value.prune = value.prune;
 }
 
-function setJson(host: object | null | undefined, key: string, value: Record<string, unknown> | null) {
-  if (!host) return;
-  (host as Record<string, unknown>)[key] = value;
+function applySkillManageAdvanced(value: Record<string, unknown> | null) {
+  if (!ws.value) return;
+  ws.value.skillManageConfig = value;
 }
-
-/** 五列 JSON 各自的解析状态。任一列在编辑中语法不合法时禁止保存。 */
-const jsonValid = ref<Record<string, boolean>>({});
-const jsonAllValid = computed(() => Object.values(jsonValid.value).every(Boolean));
 
 /**
  * 身份域的必填项。
  *
- * <p>displayName 是必填（后端 validateAgentContent 也拦），而它不在 jsonAllValid 的覆盖面里 ——
- * 少了这一条，用户会以为"页面没报错 = 能保存"，然后在最后一次往返上吃到一句后端 400。
+ * <p>displayName 是必填（后端 validateAgentContent 也拦）。保存前先在页面上拦住，
+ * 避免最后一次往返才吃到一句后端 400。
  *
  * <p>保存与发布共用同一道闸：发布本来就会先保存（见 publishMutation 的注释），
  * 让两个按钮的判断不一致，只会制造"点保存不报错、点发布才报错"这种看起来像 bug 的现象。
@@ -534,7 +542,6 @@ function blankSubAgent(sortOrder: number): AgentSubAgentEntity {
     remoteContextAttributes: null,
   };
 }
-
 function addSubAgent() {
   const rows = draft.value?.subAgents ?? [];
   draft.value!.subAgents = [...rows, blankSubAgent(rows.length)];
@@ -760,7 +767,7 @@ async function confirmRollback(version: number) {
         <el-button
           type="primary"
           :loading="busy"
-          :disabled="!jsonAllValid || identityProblems.length > 0"
+          :disabled="identityProblems.length > 0"
           @click="publishMutation.mutate()"
         >
           发布
@@ -794,10 +801,6 @@ async function confirmRollback(version: number) {
         </el-dropdown>
       </template>
     </PageHeader>
-
-    <AppNote v-if="!jsonAllValid" tone="warn" class="mb">
-      有 JSON 配置项还在编辑中（语法不合法）。修好之前不能保存 —— 否则那一列会被写成空。
-    </AppNote>
 
     <AppNote v-if="identityProblems.length > 0" tone="warn" class="mb">
       {{ identityProblems.join('；') }}（在「身份」页补上）
@@ -929,14 +932,7 @@ async function confirmRollback(version: number) {
                   </el-select>
                 </el-form-item>
               </div>
-              <div class="f3">
-                <el-form-item label="reasoning-effort">
-                  <el-select v-model="rt.reasoningEffort" clearable placeholder="未设置" style="width: 100%">
-                    <el-option label="low" value="low" />
-                    <el-option label="medium" value="medium" />
-                    <el-option label="high" value="high" />
-                  </el-select>
-                </el-form-item>
+              <div class="f2">
                 <el-form-item label="最大迭代轮数">
                   <el-input-number v-model="rt.maxIters" :min="1" style="width: 100%" />
                 </el-form-item>
@@ -945,11 +941,11 @@ async function confirmRollback(version: number) {
                 </el-form-item>
               </div>
               <div class="f2">
-                <el-form-item label="上下文保护模式">
+                <el-form-item :label="isHarness ? '上下文策略（HARNESS）' : '上下文保护模式（REACT）'">
                   <el-select v-model="rt.contextPolicyMode" style="width: 100%">
-                    <el-option label="关闭（OFF）" value="OFF" />
+                    <el-option v-if="!isHarness" label="关闭（OFF）" value="OFF" />
                     <el-option label="平台默认（DEFAULT）" value="DEFAULT" />
-                    <el-option label="自定义（CUSTOM）" value="CUSTOM" />
+                    <el-option label="自定义覆盖（CUSTOM）" value="CUSTOM" />
                   </el-select>
                 </el-form-item>
                 <el-form-item label="辅助模型（压缩 / 记忆）">
@@ -997,18 +993,8 @@ async function confirmRollback(version: number) {
                   <el-input v-model="rt.defaultSessionId" class="mono" />
                 </el-form-item>
               </div>
-              <div class="f3">
-                <el-form-item label="长期记忆模式">
-                  <el-select v-model="rt.longTermMemoryMode" clearable placeholder="未设置" style="width: 100%">
-                    <el-option label="AGENT_CONTROL" value="AGENT_CONTROL" />
-                    <el-option label="STATIC_CONTROL" value="STATIC_CONTROL" />
-                    <el-option label="BOTH" value="BOTH" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="RAG 模式">
-                  <el-input v-model="rt.ragMode" class="mono" />
-                </el-form-item>
-                <el-form-item v-if="!isHarness" label="冲突策略（REACT 专有）">
+              <div v-if="!isHarness">
+                <el-form-item label="冲突策略（REACT 专有）">
                   <el-select v-model="rt.conflictPolicy" clearable placeholder="未设置" style="width: 100%">
                     <el-option label="OVERWRITE" value="OVERWRITE" />
                     <el-option label="FAIL" value="FAIL" />
@@ -1054,21 +1040,6 @@ async function confirmRollback(version: number) {
             </div>
           </PaneCard>
 
-          <PaneCard title="结构化配置">
-            <div class="stack">
-              <div v-for="field in JSON_FIELDS" :key="field.key">
-                <div class="row jf__hd">
-                  <span class="mono strong">{{ field.label }}</span>
-                </div>
-                <JsonField
-                  :model-value="jsonValue(rt, field.key)"
-                  :rows="4"
-                  @update:model-value="(value) => setJson(rt, field.key, value)"
-                  @update:valid="(ok) => (jsonValid[field.key] = ok)"
-                />
-              </div>
-            </div>
-          </PaneCard>
         </div>
       </el-tab-pane>
 
@@ -1306,40 +1277,27 @@ async function confirmRollback(version: number) {
                   />
                 </el-form-item>
               </div>
-              <el-form-item label="会话保留天数">
-                <el-input-number v-model="mm.sessionRetentionDays" :min="0" style="width: 100%" />
-              </el-form-item>
-              <div class="f2">
-                <el-form-item label="落盘触发（flush-trigger，JSON）">
-                  <JsonField
-                    :model-value="jsonValue(mm, 'flushTrigger')"
-                    :rows="3"
-                    @update:model-value="(value) => setJson(mm, 'flushTrigger', value)"
-                    @update:valid="(ok) => (jsonValid.flushTrigger = ok)"
-                  />
-                </el-form-item>
-                <el-form-item label="参数截断 / 裁剪（JSON）">
-                  <JsonField
-                    :model-value="jsonValue(mm, 'truncateArgs')"
-                    :rows="3"
-                    @update:model-value="(value) => setJson(mm, 'truncateArgs', value)"
-                    @update:valid="(ok) => (jsonValid.truncateArgs = ok)"
-                  />
-                </el-form-item>
+              <AppNote>
+                参数裁剪与历史 Prune 属于少见的高级规则。平台已提供安全的框架默认值，
+                只在明确需要时通过表单调整。
+              </AppNote>
+              <div class="row mt">
+                <span class="hint">已配置 {{ contextAdvancedCount }} 组高级规则</span>
+                <span class="spacer" />
+                <el-button @click="advancedContextOpen = true">高级上下文规则</el-button>
               </div>
-              <el-form-item label="结果裁剪（prune，JSON）">
-                <JsonField
-                  :model-value="jsonValue(mm, 'prune')"
-                  :rows="3"
-                  @update:model-value="(value) => setJson(mm, 'prune', value)"
-                  @update:valid="(ok) => (jsonValid.prune = ok)"
-                />
-              </el-form-item>
+              <AppNote v-if="mm.flushTrigger" tone="warn" class="mt">
+                当前 Agent 还保留旧版 flush-trigger 覆盖，它会优先于上面的简化模式。
+                <el-button link type="warning" @click="mm.flushTrigger = null">清除旧版覆盖</el-button>
+              </AppNote>
             </el-form>
           </PaneCard>
 
           <PaneCard title="工具结果驱逐">
             <el-form v-if="mm" label-position="top">
+              <el-form-item label="禁用工具结果驱逐">
+                <el-switch v-model="mm.evictDisabled" />
+              </el-form-item>
               <div class="f2">
                 <el-form-item label="单条结果最大字符数">
                   <el-input-number v-model="mm.evictMaxResultChars" :min="0" :step="1000" style="width: 100%" />
@@ -1387,14 +1345,9 @@ async function confirmRollback(version: number) {
                   <el-input v-model="ws.harnessAgentId" class="mono" placeholder="agent-name" />
                 </el-form-item>
               </div>
-              <div class="f2">
-                <el-form-item label="计划文件目录（plan-file-directory）">
-                  <el-input v-model="ws.planFileDirectory" class="mono" />
-                </el-form-item>
-                <el-form-item label="项目级技能目录">
-                  <el-input v-model="ws.projectGlobalSkillsDir" class="mono" />
-                </el-form-item>
-              </div>
+              <el-form-item label="计划文件目录（plan-file-directory）">
+                <el-input v-model="ws.planFileDirectory" class="mono" />
+              </el-form-item>
               <el-form-item label="额外注入上下文的文件">
                 <el-select
                   v-model="ws.additionalContextFiles"
@@ -1461,14 +1414,14 @@ async function confirmRollback(version: number) {
                   </el-select>
                 </el-form-item>
               </div>
-              <el-form-item label="skill-manage-config（JSON）" class="mt">
-                <JsonField
-                  :model-value="jsonValue(ws, 'skillManageConfig')"
-                  :rows="3"
-                  @update:model-value="(value) => setJson(ws, 'skillManageConfig', value)"
-                  @update:valid="(ok) => (jsonValid.skillManageConfig = ok)"
-                />
-              </el-form-item>
+              <AppNote class="mt">
+                技能管理工具只在允许 Agent 自行起草、晋升 Skill 时启用。
+              </AppNote>
+              <div class="row mt">
+                <span class="hint">已配置 {{ skillManageCount }} 个高级字段</span>
+                <span class="spacer" />
+                <el-button @click="skillManageOpen = true">技能管理高级配置</el-button>
+              </div>
             </el-form>
           </PaneCard>
 
@@ -1493,14 +1446,6 @@ async function confirmRollback(version: number) {
                   :step="10"
                   controls-position="right"
                   placeholder="30"
-                />
-              </el-form-item>
-              <el-form-item label="filesystem（JSON）">
-                <JsonField
-                  :model-value="jsonValue(ws, 'filesystem')"
-                  :rows="3"
-                  @update:model-value="(value) => setJson(ws, 'filesystem', value)"
-                  @update:valid="(ok) => (jsonValid.filesystem = ok)"
                 />
               </el-form-item>
             </el-form>
@@ -1709,6 +1654,21 @@ async function confirmRollback(version: number) {
         </div>
       </template>
     </el-dialog>
+
+    <HarnessContextAdvancedDialog
+      v-if="mm"
+      v-model="advancedContextOpen"
+      :truncate-args="mm.truncateArgs"
+      :prune="mm.prune"
+      @save="applyContextAdvanced"
+    />
+
+    <HarnessSkillManageDialog
+      v-if="ws"
+      v-model="skillManageOpen"
+      :config="ws.skillManageConfig"
+      @save="applySkillManageAdvanced"
+    />
   </template>
 </template>
 
@@ -1817,9 +1777,6 @@ async function confirmRollback(version: number) {
   flex-direction: column;
   min-width: 0;
   margin-right: auto;
-}
-.jf__hd {
-  margin-bottom: 5px;
 }
 .sub {
   padding: var(--s3) var(--s4) var(--s2);
