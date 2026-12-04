@@ -39,6 +39,7 @@ import { queryKeys } from '@/lib/queryKeys';
 import { chatLink, harnessLink } from '@/lib/links';
 import { modelSelectOptions, withCurrentModel } from '@/lib/modelOptions';
 import { STATE_STORE_ON, STATE_STORE_OPTIONS, toStateStorePayload } from '@/lib/stateStore';
+import { createDefaultHarnessMemory } from '@/lib/harnessMemory';
 import PageHeader from '@/components/ui/PageHeader.vue';
 import FilterBar from '@/components/ui/FilterBar.vue';
 import FilterField from '@/components/ui/FilterField.vue';
@@ -246,8 +247,8 @@ function buildBundle(): AgentDefinitionBundle {
       retrieveConfig: null,
       permission: null,
     },
-    // 上下文压缩允许为空：不是每个编排型 agent 都需要压缩，留空即"库里没有这行"
-    memory: null,
+    // 简化配置必须有 Memory 行才能保存；高级字段留空，由框架继续使用默认值。
+    memory: createDefaultHarnessMemory(name),
     workspace: {
       agentName: name,
       // 留空则用 agent-name —— 与装配层的默认一致（harness/{agentName}）

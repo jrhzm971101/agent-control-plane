@@ -56,6 +56,7 @@ import type {
 } from '@/api/controlplane/types';
 import { notifyFailure, notifyPublish, notifySuccess } from '@/features/controlplane/feedback';
 import { editableCopy } from '@/lib/clone';
+import { createDefaultHarnessMemory } from '@/lib/harnessMemory';
 import { STATE_STORE_OPTIONS, normalizeStateStore } from '@/lib/stateStore';
 import { queryKeys } from '@/lib/queryKeys';
 import {
@@ -197,6 +198,19 @@ const rt = computed(() => draft.value?.runtime ?? null);
 const ws = computed(() => draft.value?.workspace ?? null);
 const mm = computed(() => draft.value?.memory ?? null);
 const ref0 = computed(() => draft.value?.ref ?? null);
+
+function enableHarnessMemoryConfig() {
+  if (!draft.value || !isHarness.value) return;
+  draft.value.memory = createDefaultHarnessMemory(draft.value.agent.agentName);
+}
+
+// 间隔只对 THROTTLED 有意义，切换模式时清掉旧值，避免保存一个无效组合。
+watch(
+  () => mm.value?.memoryFlushMode,
+  (mode) => {
+    if (mm.value && mode !== 'THROTTLED') mm.value.memoryFlushIntervalMs = null;
+  },
+);
 
 // ==================== 可选引用项 ====================
 
@@ -960,7 +974,7 @@ async function confirmRollback(version: number) {
                 </el-form-item>
               </div>
               <el-form-item label="最大上下文 token（REACT / HARNESS）">
-                <el-input-number v-model="rt.maxContextTokens" :min="0" :step="1000" style="width: 100%" />
+                <el-input-number v-model="rt.maxContextTokens" :min="1" :step="1000" style="width: 100%" />
               </el-form-item>
             </el-form>
           </PaneCard>
@@ -1149,7 +1163,15 @@ async function confirmRollback(version: number) {
       <!-- ============ 上下文与记忆（HARNESS） ============ -->
       <el-tab-pane v-if="isHarness" label="上下文与记忆" name="memory">
         <div class="stack">
-          <PaneCard title="上下文压缩">
+          <PaneCard v-if="!mm" title="上下文与记忆配置">
+            <AppNote>
+              当前 Agent 还没有 Memory 行。启用后将创建一份平台默认配置：保留官方压缩与工具结果驱逐，
+              长期记忆每 10 分钟 Flush 一次。
+            </AppNote>
+            <el-button type="primary" @click="enableHarnessMemoryConfig">启用默认配置</el-button>
+          </PaneCard>
+
+          <PaneCard v-if="mm" title="上下文压缩">
             <el-form v-if="mm" label-position="top">
               <el-form-item label="禁用压缩（compaction-disabled，非三态开关）">
                 <el-switch v-model="mm.compactionDisabled" />
@@ -1226,7 +1248,7 @@ async function confirmRollback(version: number) {
             </el-form>
           </PaneCard>
 
-          <PaneCard title="长期记忆">
+          <PaneCard v-if="mm" title="长期记忆">
             <el-form v-if="mm" label-position="top">
               <div class="f2">
                 <el-form-item label="记忆模型（memory-model-ref）">
@@ -1278,7 +1300,7 @@ async function confirmRollback(version: number) {
                 <el-form-item label="节流间隔（毫秒，空=10 分钟）">
                   <el-input-number
                     v-model="mm.memoryFlushIntervalMs"
-                    :min="0"
+                    :min="1"
                     :step="60000"
                     style="width: 100%"
                   />
