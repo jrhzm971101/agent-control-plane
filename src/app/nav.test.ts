@@ -12,7 +12,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { allNavItems, navGroups, titleForPath } from '@/app/nav';
+import { allNavItems, navGroups, titleForPath, visibleNavGroups } from '@/app/nav';
+import { PLATFORM_PERMISSION_WILDCARD } from '@/lib/auth';
 
 describe('侧边导航分组', () => {
   /*
@@ -31,6 +32,7 @@ describe('侧边导航分组', () => {
       '能力资源',
       '接入',
       '运行产物',
+      '平台管理',
       '业务',
     ]);
     expect(navGroups[1].items[0].key).toBe('chat');
@@ -48,6 +50,12 @@ describe('侧边导航分组', () => {
     expect(itemsOf('编排定义')).toEqual(['models', 'agents', 'harness', 'workflows']);
     expect(itemsOf('运行状态')).toEqual(['chat', 'traces', 'sessions']);
     expect(itemsOf('运行产物')).toEqual(['workspace', 'storage']);
+    expect(itemsOf('平台管理')).toEqual([
+      'users',
+      'roles',
+      'tool-approvals',
+      'permission-rules',
+    ]);
     expect(itemsOf('业务')).toEqual(['environments']);
   });
 
@@ -64,5 +72,21 @@ describe('侧边导航分组', () => {
     for (const item of allNavItems) {
       expect(titleForPath(item.path), item.path).toBe(item.label);
     }
+  });
+
+  it('平台角色权限决定平台管理菜单', () => {
+    const itemKeys = (permissions: string[]) =>
+      visibleNavGroups(new Set(permissions))
+        .find((group) => group.title === '平台管理')
+        ?.items.map((item) => item.key) ?? [];
+
+    expect(itemKeys(['agent:use'])).toEqual([]);
+    expect(itemKeys([PLATFORM_PERMISSION_WILDCARD])).toEqual([
+      'users',
+      'roles',
+      'tool-approvals',
+      'permission-rules',
+    ]);
+    expect(itemKeys(['agent:use', 'approval:review'])).toEqual(['tool-approvals']);
   });
 });

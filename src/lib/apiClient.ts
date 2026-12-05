@@ -2,7 +2,7 @@
  * 统一传输层。所有 api/* 模块只能通过这里发请求，
  * 便于以后统一加鉴权、重试、埋点（对齐官方 frontend/src/lib/apiClient.ts）。
  */
-import { authHeaders, renewSession } from './auth';
+import { authHeaders, readCurrentUsername, renewSession } from './auth';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -95,6 +95,8 @@ async function apiResponseOnce(
   // 登录票挂在这个出口上，和前缀同一个理由：SSE 订阅、直连拿 Response 的调用
   // 都自动带上票，不用每个调用点记得加一次。
   for (const [key, value] of Object.entries(authHeaders())) headers.set(key, value);
+  const operator = readCurrentUsername();
+  if (operator) headers.set('X-Operator', operator);
   if (init?.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }

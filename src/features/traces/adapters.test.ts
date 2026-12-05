@@ -72,6 +72,48 @@ describe('describeTraceNode', () => {
     expect(detail.sections.map((section) => section.title)).toEqual(['输入 · input', '输出 · output']);
     expect(detail.sections[1].json).toContain('checked');
   });
+
+  it('把上下文预算和裁剪指标展示成可读字段', () => {
+    const target = mockTraceEvents.find((event) => event.type === 'reasoning.completed')!;
+    const events = mockTraceEvents.map((event) =>
+      event.id === target.id
+        ? {
+            ...event,
+            payload: {
+              ...event.payload,
+              metrics: {
+                contextSource: 'react_guard',
+                contextPolicyMode: 'DEFAULT',
+                contextBudgetTokens: 16_000,
+                contextTokensBefore: 20_000,
+                contextTokensAfter: 15_000,
+                contextMemoryFlushMode: 'THROTTLED',
+                contextMemoryFlushIntervalMs: 600_000,
+                contextToolResultsPruned: 2,
+                contextMessagesDropped: 4,
+                contextOverflowRetried: false,
+              },
+            },
+          }
+        : event,
+    );
+    const roots = projectTrace(events);
+    const node = findTraceNode(roots, target.path)!;
+    const detail = describeTraceNode(node, events, traceSpanMs(roots));
+
+    expect(detail.fields.find((field) => field.label === '上下文观测')?.value).toBe(
+      'REACT 守卫（精确）',
+    );
+    expect(detail.fields.find((field) => field.label === '上下文预算')?.value).toBe('16,000');
+    expect(detail.fields.find((field) => field.label === '裁剪工具结果')?.value).toBe('2');
+    expect(detail.fields.find((field) => field.label === '记忆 Flush 策略')?.value).toBe(
+      'THROTTLED',
+    );
+    expect(detail.fields.find((field) => field.label === '记忆 Flush 间隔')?.value).toBe(
+      '600,000',
+    );
+    expect(detail.fields.find((field) => field.label === 'Overflow 重试')?.value).toBe('否');
+  });
 });
 
 describe('projectRunMeta', () => {

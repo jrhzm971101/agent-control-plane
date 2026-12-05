@@ -7,7 +7,7 @@
  * 但门户那边也把目录写死在前端（见 md-portal-homepage/src/lib/platforms.ts 的文件头），
  * 因为 iam 还没有 GET /api/platforms 这个接口。
  *
- * 本文件与门户那份**逐条对齐**：同样的三条、同样的 code（admin / agent / data）、
+ * 本文件与门户那份**逐条对齐**：同样的三条、同样的 code（data / agent / personnel）、
  * 同样的 name、同样的 VITE_*_URL 覆盖 + 路径兜底。两边同时写死是可以接受的，
  * 两边写得不一样不行 —— 那会让"从门户点进 Agent 平台、再切到数据平台"这条路径
  * 出现两个地址，而地址不一致的问题只会在切换的那一刻暴露。等 iam 出了接口，

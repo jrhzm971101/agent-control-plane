@@ -64,9 +64,6 @@ import type {
   WorkspaceUserRow,
 } from './types';
 
-/** 审计身份。见文件头第 2 条。 */
-const OPERATOR = 'console';
-
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
 /**
@@ -78,7 +75,6 @@ type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
   return apiJson<T>(buildUrl(path), {
     method,
-    headers: { 'X-Operator': OPERATOR },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }

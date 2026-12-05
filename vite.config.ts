@@ -67,19 +67,8 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   const elementStyle = mode === 'test' ? false : 'css';
 
-  /*
-   * 本地后端地址。默认 9091 —— 一体化平台（md-admin-platform）里 agent 服务的端口
-   * （它的 bootstrap.yml 里 server.port 不配时就是 9091），而且它带 /agent-platform
-   * 前缀（spring.webflux.base-path），正好与下面那条 /agent-platform 代理拼得上。
-   *
-   * 这里曾经写死 9090，那是"单独跑 md-agent-bootstrap"年代的默认值。一体化平台起来之后
-   * 它就不成立了：9090 上没有进程，每条接口都是 ECONNREFUSED，而报错只出现在 vite 的
-   * 终端里，页面上只是一张加载失败的空卡片，很容易被误判成"后端没实现"。
-   *
-   * 单独跑 md-agent-bootstrap（端口 9090、接口根还是 /api）时，在 .env.local 里写
-   * VITE_DEV_BACKEND=http://localhost:9090 覆盖即可。
-   */
-  const BACKEND = env.VITE_DEV_BACKEND || 'http://localhost:9091';
+  /* 本地所有 API 和 IAM 请求都先走网关，浏览器只访问同源 Vite。 */
+  const GATEWAY = env.VITE_DEV_GATEWAY || 'http://localhost:8080';
 
   return {
     /*
@@ -151,11 +140,15 @@ export default defineConfig(({ mode }) => {
          * 变成"代理没命中"，而代理没命中的报错长得很像后端没实现（500 / 404）。
          */
         '/agent-platform': {
-          target: BACKEND,
+          target: GATEWAY,
           changeOrigin: true,
         },
         '/api': {
-          target: BACKEND,
+          target: GATEWAY,
+          changeOrigin: true,
+        },
+        '/iam': {
+          target: GATEWAY,
           changeOrigin: true,
         },
       },

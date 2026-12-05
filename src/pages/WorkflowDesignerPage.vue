@@ -704,7 +704,6 @@ function handleMoreCommand(command: string): void {
 
 const runDialog = ref(false);
 const runInput = ref('{}');
-const runUser = ref('');
 const runNote = ref('');
 const runInputProblem = ref('');
 
@@ -766,7 +765,6 @@ const runMutation = useMutation({
   mutationFn: () =>
     runWorkflow(workflowKey.value, {
       input: JSON.parse(runInput.value || '{}') as Record<string, unknown>,
-      userId: runUser.value.trim() || undefined,
       triggerRef: runNote.value.trim() || '页面运行',
     }),
   onSuccess: async (run) => {
@@ -1494,14 +1492,9 @@ watch(
           <div v-if="runInputProblem" class="hint err mt">{{ runInputProblem }}</div>
         </el-form-item>
 
-        <div class="f2">
-          <el-form-item label="userId（可选）">
-            <el-input v-model="runUser" placeholder="可选" />
-          </el-form-item>
-          <el-form-item label="触发来源">
-            <el-input v-model="runNote" placeholder="页面运行" />
-          </el-form-item>
-        </div>
+        <el-form-item label="触发备注">
+          <el-input v-model="runNote" placeholder="页面运行" />
+        </el-form-item>
       </el-form>
 
       <template #footer>

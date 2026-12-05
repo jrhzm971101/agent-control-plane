@@ -24,10 +24,14 @@
  * <p>分组与条目都在这里声明，AppShell 只负责渲染。
  * <b>title 必须唯一</b>：AppShell 拿它当 v-for 的 key。
  */
+import { PLATFORM_PERMISSION_WILDCARD } from '@/lib/auth';
+
 export interface NavItem {
   key: string;
   label: string;
   path: string;
+  /** 任一权限满足即可显示；空表示所有已登录用户可见。 */
+  permissions?: string[];
 }
 
 export interface NavGroup {
@@ -75,7 +79,6 @@ export const navGroups: NavGroup[] = [
     items: [
       { key: 'tools', label: '工具', path: '/tools' },
       { key: 'tool-groups', label: '工具组', path: '/tool-groups' },
-      { key: 'permission-rules', label: '权限规则', path: '/permission-rules' },
       { key: 'skills', label: 'Skills', path: '/skills' },
       { key: 'prompts', label: 'Prompt', path: '/prompts' },
       { key: 'mcp', label: 'MCP 服务', path: '/mcp' },
@@ -106,12 +109,57 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
+    title: '平台管理',
+    items: [
+      {
+        key: 'users',
+        label: '用户',
+        path: '/users',
+        permissions: ['access:member:read', 'access:role:manage'],
+      },
+      {
+        key: 'roles',
+        label: '角色',
+        path: '/roles',
+        permissions: ['access:role:manage', 'access:resource_grant:manage'],
+      },
+      {
+        key: 'tool-approvals',
+        label: '工具审批',
+        path: '/tool-approvals',
+        permissions: ['approval:review'],
+      },
+      {
+        key: 'permission-rules',
+        label: '权限规则',
+        path: '/permission-rules',
+        permissions: ['permission_rule:manage'],
+      },
+    ],
+  },
+  {
     title: '业务',
     items: [{ key: 'environments', label: '环境', path: '/environments' }],
   },
 ];
 
 export const allNavItems: NavItem[] = navGroups.flatMap((group) => group.items);
+
+/** 按平台权限过滤菜单；null 表示本地鉴权关闭，保持全部入口可见。 */
+export function visibleNavGroups(granted: ReadonlySet<string> | null): NavGroup[] {
+  if (granted == null) return navGroups;
+  return navGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) =>
+          !item.permissions?.length
+          || granted.has(PLATFORM_PERMISSION_WILDCARD)
+          || item.permissions.some((permission) => granted.has(permission)),
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
+}
 
 /** 路由名 → 顶栏标题；导航之外的路由（如 Agent 详情）单独兜底。 */
 export function titleForPath(path: string): string {

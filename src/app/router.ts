@@ -169,6 +169,28 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/PermissionRulesPage.vue'),
   },
   {
+    path: '/users',
+    name: 'platform-users',
+    meta: { wide: true },
+    component: () => import('@/pages/PlatformUsersPage.vue'),
+  },
+  {
+    path: '/roles',
+    name: 'platform-roles',
+    meta: { wide: true },
+    component: () => import('@/pages/PlatformRolesPage.vue'),
+  },
+  {
+    path: '/permissions',
+    redirect: '/roles',
+  },
+  {
+    path: '/tool-approvals',
+    name: 'tool-approvals',
+    meta: { wide: true },
+    component: () => import('@/pages/ToolApprovalsPage.vue'),
+  },
+  {
     path: '/skills',
     name: 'skills',
     meta: { wide: true },

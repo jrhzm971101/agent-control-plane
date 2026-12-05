@@ -120,11 +120,13 @@ function lastCall(): Call {
 }
 
 beforeEach(() => {
+  localStorage.setItem('md.user', JSON.stringify({ username: 'alice' }));
   calls.length = 0;
   stubFetch();
 });
 
 afterEach(() => {
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -444,10 +446,10 @@ describe('只读目录', () => {
 describe('写请求的公共约定', () => {
   it('每个写请求都带 X-Operator（审计列不能为空）', async () => {
     await savePrompt('p1', prompt);
-    expect(lastCall().operator).toBe('console');
+    expect(lastCall().operator).toBe('alice');
 
     await deleteAgent('a1');
-    expect(lastCall().operator).toBe('console');
+    expect(lastCall().operator).toBe('alice');
   });
 
   it('资源名做 URL 编码：名字是人工输入的，不能赌它不含斜杠或空格', async () => {

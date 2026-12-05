@@ -16,7 +16,7 @@ import { otherPlatforms, PLATFORMS, portalIsSelf, PORTAL_URL } from './platforms
 
 describe('子平台目录', () => {
   it('三个平台与门户逐条对齐：code / 名字 / 顺序', () => {
-    expect(PLATFORMS.map((item) => item.code)).toEqual(['data', 'agent', 'admin']);
+    expect(PLATFORMS.map((item) => item.code)).toEqual(['data', 'agent', 'personnel']);
     expect(PLATFORMS.map((item) => item.name)).toEqual([
       '数据平台',
       'Agent 智能平台',
@@ -31,7 +31,7 @@ describe('子平台目录', () => {
 
   it('切换列表里不含当前平台', () => {
     const others = otherPlatforms();
-    expect(others.map((item) => item.code)).toEqual(['data', 'admin']);
+    expect(others.map((item) => item.code)).toEqual(['data', 'personnel']);
     expect(others.every((item) => !item.current)).toBe(true);
   });
 

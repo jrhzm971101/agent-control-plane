@@ -13,6 +13,7 @@ import { computed, reactive, watch } from 'vue';
 import { cancelChatRun, streamChat, streamConfirm } from './api';
 import { loadConversation } from './history';
 import { CONSOLE_USER_ID } from './model';
+import { readCurrentUsername } from '@/lib/auth';
 import type {
   ChatConfirmation,
   ChatFrame,
@@ -256,8 +257,8 @@ export function useChat(agentId: () => string) {
     const controller = new AbortController();
     controllers.set(agent, controller);
     try {
-      // 用户标识显式传出去（见 model.ts 的 CONSOLE_USER_ID）：接入登录后换成登录用户的 id
-      await streamChat(agent, content, target.sessionId, CONSOLE_USER_ID,
+      // 登录用户名决定会话记忆分区；服务端安全开启时仍会以 JWT 覆盖客户端值。
+      await streamChat(agent, content, target.sessionId, readCurrentUsername(),
               (frame) => applyFrame(target, reply, frame), controller.signal);
       // 后端正常收口一定会发 done；这里兜的是「流被中间层掐断」的情况
       // （代理超时、后端重启），不兜的话气泡会永远停在生成中。
@@ -313,7 +314,7 @@ export function useChat(agentId: () => string) {
         agent,
         confirmation.confirmationId,
         target.sessionId,
-        target.userId,
+        target.userId || readCurrentUsername(),
         decisions,
         (frame) => applyFrame(target, reply!, frame, true),
         controller.signal,
@@ -362,7 +363,11 @@ export function useChat(agentId: () => string) {
     reply.activity = '正在停止…';
     target.error = '';
     try {
-      const view = await cancelChatRun(agent, reply.runId, target.userId || CONSOLE_USER_ID);
+      const view = await cancelChatRun(
+        agent,
+        reply.runId,
+        target.userId || readCurrentUsername() || CONSOLE_USER_ID,
+      );
       if (view.status === 'CANCELLED') {
         reply.status = 'cancelled';
         reply.activity = '';

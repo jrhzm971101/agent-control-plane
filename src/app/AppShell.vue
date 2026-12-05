@@ -11,10 +11,12 @@
  * 边界自然就出来了，不需要投影把「区块」和「背景」硬切开。
  * 品牌区占顶栏左侧、与侧栏同宽，视觉上和侧栏连成一列 —— 这是方舟的排法。
  */
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
+  Avatar,
   Box,
+  Checked,
   ChatLineSquare,
   ChatDotRound,
   Close,
@@ -41,13 +43,16 @@ import {
 } from '@element-plus/icons-vue';
 import CommandPalette from './CommandPalette.vue';
 import RouteBoundary from './RouteBoundary.vue';
-import { navGroups } from './nav';
+import { visibleNavGroups } from './nav';
 import { otherPlatforms, PORTAL_URL, type PlatformEntry } from './platforms';
 import { tabKeyForRoute, tabTitleForRoute, type PageTab } from './tabs';
+import { readCurrentUsername, readPlatformPermissions } from '@/lib/auth';
 
 const route = useRoute();
 const router = useRouter();
 const paletteOpen = ref(false);
+const sideNavGroups = computed(() => visibleNavGroups(readPlatformPermissions()));
+const loggedInUsername = computed(() => readCurrentUsername());
 
 /*
  * 平台切换抽屉。与搜索弹窗（paletteOpen）同一套路：壳里只放触发器，内容写在这一处。
@@ -92,6 +97,9 @@ const iconMap = {
   tools: Tools,
   'tool-groups': Collection,
   'permission-rules': Lock,
+  users: User,
+  roles: Avatar,
+  'tool-approvals': Checked,
   skills: Star,
   prompts: Document,
   mcp: Box,
@@ -358,7 +366,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 
     <aside class="side">
       <nav class="nav" aria-label="主导航">
-        <template v-for="group in navGroups" :key="group.title || 'root'">
+        <template v-for="group in sideNavGroups" :key="group.title || 'root'">
           <div v-if="group.title" class="grp">{{ group.title }}</div>
           <router-link
             v-for="item in group.items"
@@ -379,7 +387,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
         <span class="sfoot__av">AD</span>
         <span class="sfoot__tx">
           <em>已登录</em>
-          <b>admin</b>
+          <b>{{ loggedInUsername || '未登录' }}</b>
         </span>
         <button class="sfoot__set" type="button" @click="paletteOpen = true">设置</button>
       </div>

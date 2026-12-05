@@ -172,10 +172,49 @@ export function describeTraceNode(
 
   for (const [key, value] of Object.entries(metrics)) {
     if (key === 'inputTokens' || key === 'outputTokens') continue;
-    fields.push({ label: key, value: String(value) });
+    fields.push({ label: contextMetricLabel(key), value: contextMetricValue(key, value) });
   }
 
   return { node, fields, sections };
+}
+
+const CONTEXT_METRIC_LABELS: Record<string, string> = {
+  contextSource: '上下文观测',
+  contextPolicyMode: '上下文策略',
+  contextBudgetTokens: '上下文预算',
+  contextTokensBefore: '调用前 Token',
+  contextTokensAfter: '调用后 Token',
+  contextMemoryFlushMode: '记忆 Flush 策略',
+  contextMemoryFlushIntervalMs: '记忆 Flush 间隔',
+  contextToolResultsPruned: '裁剪工具结果',
+  contextMessagesDropped: '删除消息',
+  contextTruncated: '文本截断',
+  contextOverflowRetried: 'Overflow 重试',
+  contextGuardError: '上下文保护错误',
+};
+
+function contextMetricLabel(key: string): string {
+  return CONTEXT_METRIC_LABELS[key] ?? key;
+}
+
+function contextMetricValue(key: string, value: number | string | boolean): string {
+  if (key === 'contextSource') {
+    return value === 'react_guard' ? 'REACT 守卫（精确）' : 'Token 估算';
+  }
+  if (key === 'contextTruncated' || key === 'contextOverflowRetried') {
+    return value === true || value === 'true' ? '是' : '否';
+  }
+  if (
+    key === 'contextBudgetTokens' ||
+    key === 'contextTokensBefore' ||
+    key === 'contextTokensAfter' ||
+    key === 'contextMemoryFlushIntervalMs' ||
+    key === 'contextToolResultsPruned' ||
+    key === 'contextMessagesDropped'
+  ) {
+    return Number(value).toLocaleString('en-US');
+  }
+  return String(value);
 }
 
 function describeKind(node: TraceNode): string {
